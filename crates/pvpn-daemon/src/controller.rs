@@ -541,10 +541,11 @@ impl<B: NetBackend> Controller<B> {
     }
 
     async fn bring_up(&mut self, cfg: TunnelConfig) -> Result<(), AppError> {
-        self.backend
-            .configure_interface(&cfg)
-            .await
-            .map_err(net_err)?;
+        if let Err(e) = self.backend.configure_interface(&cfg).await {
+            let e = net_err(e);
+            self.push_log(format!("configure interface '{}' failed: {}", cfg.tundev, e.detail));
+            return Err(e);
+        }
         self.underlying = self.backend.underlying(Some(&cfg.tundev)).await;
         self.counters_base = self.backend.interface_counters(&cfg.tundev).await;
         self.transport_iface = match cfg.gateway {
@@ -561,7 +562,11 @@ impl<B: NetBackend> Controller<B> {
         let _ = rec.save();
         self.tunnel = Some(cfg);
         self.configure_dns().await?;
-        self.try_apply_plan().await
+        if let Err(e) = self.try_apply_plan().await {
+            self.push_log(format!("apply routes failed: {}", e.detail));
+            return Err(e);
+        }
+        Ok(())
     }
 
     fn vpn_dns(&self) -> Vec<SocketAddr> {
@@ -620,11 +625,14 @@ impl<B: NetBackend> Controller<B> {
             }
         };
         if let Some(setup) = setup {
-            let applied = self
-                .backend
-                .apply_dns(&cfg, &setup)
-                .await
-                .map_err(net_err)?;
+            let applied = match self.backend.apply_dns(&cfg, &setup).await {
+                Ok(a) => a,
+                Err(e) => {
+                    let e = net_err(e);
+                    self.push_log(format!("apply DNS failed: {}", e.detail));
+                    return Err(e);
+                }
+            };
             let mut rec = RecoveryState::load().unwrap_or_default();
             rec.dns = Some(applied.clone());
             let _ = rec.save();

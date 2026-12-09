@@ -188,17 +188,76 @@ enum ServiceCmd {
     Status,
 }
 
+/// A `tracing` writer that appends to a shared log file.
+#[derive(Clone)]
+struct FileWriter(std::sync::Arc<std::sync::Mutex<std::fs::File>>);
+
+impl std::io::Write for FileWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self.0.lock() {
+            Ok(mut f) => f.write(buf),
+            Err(_) => Ok(buf.len()),
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self.0.lock() {
+            Ok(mut f) => f.flush(),
+            Err(_) => Ok(()),
+        }
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for FileWriter {
+    type Writer = FileWriter;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
-    let filter = std::env::var("PVPN_LOG").unwrap_or_else(|_| match cli.command {
-        Cmd::Daemon { .. } => "info".into(),
-        _ => "warn".into(),
+    let is_daemon = matches!(cli.command, Cmd::Daemon { .. });
+    let filter = std::env::var("PVPN_LOG").unwrap_or_else(|_| {
+        if is_daemon {
+            // The service has no console on Windows; capture enough to diagnose.
+            "info,pvpn_daemon=debug,pvpn_core=debug".into()
+        } else {
+            "warn".into()
+        }
     });
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .init();
+    // The Windows service writes to no console, so also append to a log file.
+    let log_file = is_daemon
+        .then(|| {
+            let path = pvpn_core::paths::service_log_file();
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .ok()
+        })
+        .flatten();
+    match log_file {
+        Some(file) => {
+            use tracing_subscriber::fmt::writer::MakeWriterExt;
+            let file = FileWriter(std::sync::Arc::new(std::sync::Mutex::new(file)));
+            tracing_subscriber::fmt()
+                .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
+                .with_writer(std::io::stderr.and(file))
+                .with_ansi(false)
+                .with_target(false)
+                .init();
+        }
+        None => {
+            tracing_subscriber::fmt()
+                .with_env_filter(tracing_subscriber::EnvFilter::new(&filter))
+                .with_writer(std::io::stderr)
+                .with_target(false)
+                .init();
+        }
+    }
 
     #[cfg(windows)]
     if let Cmd::Daemon { service: true, .. } = &cli.command {

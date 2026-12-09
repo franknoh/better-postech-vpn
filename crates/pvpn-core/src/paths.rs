@@ -40,6 +40,14 @@ pub fn service_endpoint() -> String {
     }
 }
 
+/// Log file the network service appends to (it has no console on Windows).
+pub fn service_log_file() -> PathBuf {
+    if let Some(dir) = std::env::var_os("PVPN_LOG_DIR") {
+        return PathBuf::from(dir).join("service.log");
+    }
+    service_state_dir().join("service.log")
+}
+
 /// Directory where the service keeps recovery state.
 pub fn service_state_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("PVPN_STATE_DIR") {
