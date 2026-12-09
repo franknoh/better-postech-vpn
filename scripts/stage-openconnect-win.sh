@@ -69,6 +69,7 @@ mkdir "$SRC/build"
 OC_CFLAGS="-O2 -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion"
 ( cd "$SRC/build" && CPPFLAGS="-I$WORK/wintun-include -I$WORK/compat-include" CFLAGS="$OC_CFLAGS" ../configure \
     --disable-dependency-tracking \
+    --disable-shared --enable-static \
     --with-gnutls --without-openssl \
     --without-stoken --without-libproxy --without-libpskc \
     --without-gssapi --without-libpcsclite \
@@ -78,12 +79,12 @@ OC_CFLAGS="-O2 -Wno-error=incompatible-pointer-types -Wno-error=implicit-functio
 echo "== building =="
 make -C "$SRC/build" -j"$(nproc)"
 
-# Libtool may leave a wrapper at the build root and the real PE under .libs.
-OCEXE=""
-while read -r f; do
-  if file "$f" | grep -q 'PE32'; then OCEXE="$f"; break; fi
-done < <(find "$SRC/build" -name openconnect.exe)
-[ -n "$OCEXE" ] || { echo "built openconnect.exe not found" >&2; exit 1; }
+# With --disable-shared the CLI links libopenconnect statically, so openconnect.exe
+# depends only on external MinGW DLLs (no libopenconnect-5.dll to ship). The real
+# binary is under .libs when libtool used it, else at the build root.
+OCEXE="$SRC/build/.libs/openconnect.exe"
+[ -f "$OCEXE" ] || OCEXE="$SRC/build/openconnect.exe"
+[ -f "$OCEXE" ] || { echo "built openconnect.exe not found:" >&2; find "$SRC/build" -name 'openconnect.exe' >&2; exit 1; }
 cp "$OCEXE" "$OUT/"
 
 # 2) Recursively collect the MinGW DLLs it needs. System DLLs (KERNEL32, etc.)
