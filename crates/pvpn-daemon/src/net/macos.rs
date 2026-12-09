@@ -270,6 +270,15 @@ impl NetBackend for MacBackend {
             .map(|(_, d)| (d.total_received(), d.total_transmitted()))
     }
 
+    async fn route_interface(&self, dest: std::net::IpAddr) -> Option<String> {
+        let out = run("route", &["-n", "get", &dest.to_string()]).await.ok()?;
+        out.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix("interface:")
+                .map(|i| i.trim().to_string())
+        })
+    }
+
     async fn cleanup_stale(&self, interface: Option<&str>, routes: &[IpNet], blocked: &[IpNet]) {
         if let Some(dev) = interface {
             let _ = self.remove_routes(dev, routes).await;

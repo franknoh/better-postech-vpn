@@ -298,6 +298,14 @@ impl NetBackend for LinuxBackend {
         Some((read("rx_bytes")?, read("tx_bytes")?))
     }
 
+    async fn route_interface(&self, dest: std::net::IpAddr) -> Option<String> {
+        let out = run("ip", &["-j", "route", "get", &dest.to_string()])
+            .await
+            .ok()?;
+        let v: serde_json::Value = serde_json::from_str(&out).ok()?;
+        v.get(0)?.get("dev")?.as_str().map(str::to_owned)
+    }
+
     async fn cleanup_stale(&self, interface: Option<&str>, _routes: &[IpNet], _blocked: &[IpNet]) {
         let _ = run("ip", &["-4", "route", "flush", "proto", ROUTE_PROTO]).await;
         let _ = run("ip", &["-6", "route", "flush", "proto", ROUTE_PROTO]).await;

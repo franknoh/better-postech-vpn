@@ -1,4 +1,4 @@
-import { ChevronRight, Route, Settings } from "lucide-react";
+import { ChevronRight, Globe, Route, Settings, ShieldCheck } from "lucide-react";
 import { AppIcon } from "@bpvpn/ui/brand/logo";
 import { PowerButton } from "@bpvpn/ui/vpn/power-button";
 import { InfoRow } from "@bpvpn/ui/vpn/info-row";
@@ -19,7 +19,7 @@ export function AppPreview({ className }: { className?: string }) {
         <div className="flex h-12 shrink-0 items-center justify-between px-4">
           <div className="flex items-center gap-2 text-[13px] font-semibold">
             <AppIcon size={18} />
-            Better VPN
+            POSTECH VPN
           </div>
           <span className="inline-flex size-7 items-center justify-center rounded-sm text-muted-foreground">
             <Settings className="size-[15px]" strokeWidth={1.75} />
@@ -34,6 +34,22 @@ export function AppPreview({ className }: { className?: string }) {
           <InfoRow label="서버" value="POSTECH" />
           <InfoRow label="지연 시간" value="12 ms" />
           <InfoRow label="트래픽" value="24.8 MB" />
+          <InfoRow
+            label="속도"
+            value={
+              <span className="inline-flex items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 text-accent-text">
+                  <ShieldCheck className="size-3.5" strokeWidth={1.75} />
+                  98 / 22 Mbps
+                </span>
+                <span className="h-3 w-px bg-border-strong" />
+                <span className="inline-flex items-center gap-1 text-info">
+                  <Globe className="size-3.5" strokeWidth={1.75} />
+                  1.2 / 4.8 Mbps
+                </span>
+              </span>
+            }
+          />
         </div>
         <div className="mx-4 h-px bg-border" />
         <div className="flex h-12 shrink-0 items-center gap-2.5 px-4 text-[13px]">

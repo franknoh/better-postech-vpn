@@ -1,0 +1,31 @@
+@import "tailwindcss";
+@import "@bpvpn/ui/styles/tokens.css";
+
+@source "../../../packages/ui/src";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    font-size: 13px;
+    line-height: 20px;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+    word-break: keep-all;
+  }
+  input,
+  textarea,
+  pre,
+  .select-text {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  button {
+    cursor: default;
+  }
+}

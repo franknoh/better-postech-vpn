@@ -118,6 +118,9 @@ impl NetBackend for FakeBackend {
     async fn interface_counters(&self, _interface: &str) -> Option<(u64, u64)> {
         Some((1024, 512))
     }
+    async fn route_interface(&self, _dest: std::net::IpAddr) -> Option<String> {
+        Some("eth0".into())
+    }
     async fn cleanup_stale(&self, _interface: Option<&str>, _routes: &[IpNet], _blocked: &[IpNet]) {
         let mut s = self.state.lock().expect("lock");
         s.routes.clear();

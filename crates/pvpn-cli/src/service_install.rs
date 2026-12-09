@@ -52,15 +52,22 @@ fn invoking_user(user: Option<String>) -> Option<String> {
 pub fn install(user: Option<String>) -> Result<()> {
     require_root()?;
     let exe = std::env::current_exe()?.canonicalize()?;
+    let user = invoking_user(user);
+    // The installing user may control the service right away; group
+    // membership (for other users) only takes effect at their next login.
+    let allow = user
+        .as_deref()
+        .and_then(|u| nix::unistd::User::from_name(u).ok().flatten())
+        .map(|u| format!(" --allow-uid {}", u.uid))
+        .unwrap_or_default();
     let unit = format!(
         "[Unit]\n\
          Description=Better POSTECH VPN network service\n\
-         Documentation=man:pvpn(1)\n\
          After=network-online.target\n\
          Wants=network-online.target\n\n\
          [Service]\n\
          Type=simple\n\
-         ExecStart={} daemon\n\
+         ExecStart={} daemon{allow}\n\
          Restart=on-failure\n\
          RestartSec=2\n\
          RuntimeDirectory=better-postech-vpn\n\
@@ -77,10 +84,10 @@ pub fn install(user: Option<String>) -> Result<()> {
     if nix::unistd::Group::from_name(group)?.is_none() {
         sh("groupadd", &["--system", group])?;
     }
-    match invoking_user(user) {
+    match user {
         Some(u) => {
             sh("usermod", &["-aG", group, &u])?;
-            println!("Added {u} to the '{group}' group (takes effect at next login).");
+            println!("Allowed {u} to control the VPN (member of '{group}').");
         }
         None => println!("Add desktop users to the '{group}' group to let them control the VPN."),
     }
@@ -89,6 +96,7 @@ pub fn install(user: Option<String>) -> Result<()> {
         "systemctl",
         &["enable", "--now", "better-postech-vpn.service"],
     )?;
+    sh("systemctl", &["restart", "better-postech-vpn.service"])?;
     println!("Network service installed and started.");
     Ok(())
 }

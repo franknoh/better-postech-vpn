@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window: application commands, events and opening links in the system browser.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://vpn.postech.ac.kr/*" }, { "url": "https://github.com/*" }]
+    }
+  ]
+}

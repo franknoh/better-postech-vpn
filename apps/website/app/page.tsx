@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   ArrowRight,
+  Download,
   EyeOff,
   Globe,
   KeyRound,
@@ -20,6 +21,7 @@ import { AppPreview } from "@/components/app-preview";
 import { RulesPreview } from "@/components/rules-preview";
 import { CodeBlock } from "@/components/code-block";
 import { Lead, Section, SectionTitle } from "@/components/section";
+import { RELEASES_URL } from "@/lib/config";
 
 const ICON = { className: "size-[18px] text-accent-text", strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -144,14 +146,15 @@ export default function HomePage() {
               학교의 기존 VPN 서버 vpn.postech.ac.kr에 직접 연결하고, 캠퍼스로 가는 트래픽만 VPN으로 보냅니다. 나머지 인터넷은 평소처럼 바로 연결됩니다.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-2.5">
-              <Link href="/#routing" className={buttonVariants({ size: "lg" })}>
-                작동 방식 보기
-              </Link>
+              <a href={RELEASES_URL} className={buttonVariants({ size: "lg" })}>
+                <Download className="size-4" strokeWidth={1.75} aria-hidden />
+                다운로드
+              </a>
               <Link href="/docs/build/" className={buttonVariants({ variant: "outline", size: "lg" })}>
                 소스에서 빌드하기
               </Link>
             </div>
-            <p className="mt-5 text-xs text-muted-foreground">Windows · macOS · Linux · Apache-2.0 · 정식 배포 준비 중</p>
+            <p className="mt-5 text-xs text-muted-foreground">Windows · macOS · Linux · Apache-2.0</p>
           </div>
           <AppPreview className="mx-auto lg:mx-0" />
         </div>
@@ -211,15 +214,15 @@ export default function HomePage() {
           <CodeBlock
             label="pvpn 명령 예시"
             lines={[
-              "# 로그인하고 연결합니다",
+              "# Sign in and connect",
               "pvpn connect",
               "pvpn status",
               "",
-              "# 규칙을 추가합니다",
+              "# Add routing rules",
               'pvpn rules add "*.example.com" --via vpn',
               "pvpn rules add example.postech.ac.kr --via direct",
               "",
-              "# 라우팅 결과와 일치한 규칙을 확인합니다",
+              "# See which rule a destination matches",
               "pvpn explain library.postech.ac.kr",
               "",
               "pvpn disconnect",
@@ -246,15 +249,21 @@ export default function HomePage() {
       <Section id="download">
         <div className="flex flex-col gap-6 border-y border-border py-10 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <SectionTitle id="download">정식 배포 준비 중</SectionTitle>
+            <SectionTitle id="download">다운로드</SectionTitle>
             <p className="mt-2 max-w-[520px] text-sm text-muted-foreground">
-              아직 설치 파일을 배포하지 않습니다. 지금은 소스 코드에서 직접 빌드해 사용할 수 있습니다.
+              Windows, macOS, Linux용 설치 파일을 GitHub 릴리스에서 받을 수 있습니다. 직접 빌드하려면 빌드 가이드를 참고하세요.
             </p>
           </div>
-          <Link href="/docs/build/" className={buttonVariants({ variant: "outline", size: "lg", className: "self-start sm:self-auto" })}>
-            빌드 가이드
-            <ArrowRight className="size-4" strokeWidth={1.75} aria-hidden />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <a href={RELEASES_URL} className={buttonVariants({ size: "lg" })}>
+              <Download className="size-4" strokeWidth={1.75} aria-hidden />
+              GitHub 릴리스
+            </a>
+            <Link href="/docs/build/" className={buttonVariants({ variant: "outline", size: "lg" })}>
+              빌드 가이드
+              <ArrowRight className="size-4" strokeWidth={1.75} aria-hidden />
+            </Link>
+          </div>
         </div>
       </Section>
 

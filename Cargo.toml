@@ -6,6 +6,7 @@ members = [
   "crates/pvpn-daemon",
   "crates/pvpn-client",
   "crates/pvpn-cli",
+  "apps/desktop/src-tauri",
 ]
 
 [workspace.package]

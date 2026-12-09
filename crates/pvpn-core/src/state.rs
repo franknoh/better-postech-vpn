@@ -101,6 +101,23 @@ pub struct Stats {
     pub tx_bytes: u64,
     /// Round-trip time through the tunnel to the VPN DNS server, measured.
     pub latency_ms: Option<u32>,
+    /// Current throughput, measured from interface counters.
+    #[serde(default)]
+    pub rates: Option<Rates>,
+}
+
+/// Throughput in bits per second over the last sampling interval.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rates {
+    /// Traffic inside the tunnel.
+    pub vpn_rx_bps: u64,
+    pub vpn_tx_bps: u64,
+    /// Traffic on the physical interface that carries the VPN connection,
+    /// minus the tunnel's own traffic: everything routed directly. It still
+    /// includes the VPN's encryption overhead (a few percent of VPN traffic).
+    /// `None` when that interface or its counters are unavailable.
+    pub direct_rx_bps: Option<u64>,
+    pub direct_tx_bps: Option<u64>,
 }
 
 /// Configuration the server provided for the tunnel.

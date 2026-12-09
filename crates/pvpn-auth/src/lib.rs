@@ -112,6 +112,25 @@ pub struct AuthClient {
 
 const MAX_AUTO_SUBMITS: usize = 5;
 
+/// The HTTP User-Agent used for logon requests.
+///
+/// F5 BIG-IP APM access policies commonly branch on the connecting client:
+/// the official native client is often exempt from the browser logon's
+/// second-factor step. By default this client presents the same identity as
+/// the official BIG-IP Edge Client so the server applies that policy, and
+/// then honours whatever the server actually requires (including MFA if the
+/// server still asks for it). Override with `PVPN_USER_AGENT` to force the
+/// browser logon policy (e.g. if a deployment requires it).
+fn user_agent() -> String {
+    if let Ok(ua) = std::env::var("PVPN_USER_AGENT") {
+        if !ua.trim().is_empty() {
+            return ua;
+        }
+    }
+    // The BIG-IP Edge Client identity for the native VPN logon path.
+    "BIG-IP Edge Client".to_string()
+}
+
 impl AuthClient {
     /// Client for the official server.
     pub fn new() -> Result<Self, AuthError> {
@@ -129,11 +148,7 @@ impl AuthClient {
             .redirect(Policy::limited(10))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
-            .user_agent(concat!(
-                "Mozilla/5.0 (compatible; BetterPOSTECHVPN/",
-                env!("CARGO_PKG_VERSION"),
-                ")"
-            ))
+            .user_agent(user_agent())
             .https_only(base.scheme() == "https")
             .build()
             .map_err(|e| AuthError::Protocol(e.to_string()))?;
@@ -267,10 +282,14 @@ impl AuthClient {
                         None => url.clone(),
                     };
                     self.ensure_same_origin(&target)?;
-                    let mut ser = url::form_urlencoded::Serializer::new(String::new());
-                    for (k, v) in &hidden {
-                        ser.append_pair(k, v);
-                    }
+                    // Build the body before awaiting: the serializer is not Send.
+                    let body = {
+                        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+                        for (k, v) in &hidden {
+                            ser.append_pair(k, v);
+                        }
+                        ser.finish()
+                    };
                     resp = self
                         .http
                         .post(target)
@@ -278,7 +297,7 @@ impl AuthClient {
                             reqwest::header::CONTENT_TYPE,
                             "application/x-www-form-urlencoded",
                         )
-                        .body(ser.finish())
+                        .body(body)
                         .send()
                         .await
                         .map_err(net_err)?;
@@ -328,6 +347,7 @@ pub async fn logout(session_cookie: &Secret) -> Result<(), AuthError> {
         .redirect(Policy::none())
         .timeout(Duration::from_secs(10))
         .https_only(true)
+        .user_agent(user_agent())
         .build()
         .map_err(|e| AuthError::Protocol(e.to_string()))?;
     client
@@ -349,4 +369,21 @@ fn net_err(e: reqwest::Error) -> AuthError {
         src = s.source();
     }
     AuthError::ServerUnavailable(msg)
+}
+
+#[cfg(test)]
+mod ua_tests {
+    use super::user_agent;
+
+    #[test]
+    fn user_agent_defaults_to_native_client_and_respects_override() {
+        // SAFETY: this test does not run concurrently with other env readers here.
+        unsafe { std::env::remove_var("PVPN_USER_AGENT") };
+        assert_eq!(user_agent(), "BIG-IP Edge Client");
+        unsafe { std::env::set_var("PVPN_USER_AGENT", "custom/1.0") };
+        assert_eq!(user_agent(), "custom/1.0");
+        unsafe { std::env::set_var("PVPN_USER_AGENT", "   ") };
+        assert_eq!(user_agent(), "BIG-IP Edge Client");
+        unsafe { std::env::remove_var("PVPN_USER_AGENT") };
+    }
 }

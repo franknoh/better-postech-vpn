@@ -138,6 +138,14 @@ pub trait NetBackend: Send + Sync + 'static {
         &self,
         interface: &str,
     ) -> impl Future<Output = Option<(u64, u64)>> + Send;
+    /// The interface that carries traffic to `dest` outside the tunnel
+    /// (used with the VPN server's address to find the physical interface).
+    fn route_interface(
+        &self,
+        _dest: std::net::IpAddr,
+    ) -> impl Future<Output = Option<String>> + Send {
+        async { None }
+    }
     /// Removes anything left behind by a previous run.
     fn cleanup_stale(
         &self,

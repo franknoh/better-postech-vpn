@@ -23,3 +23,6 @@ coverage/
 *.local
 .DS_Store
 Thumbs.db
+
+# Sidecar binaries built by scripts/prepare-sidecar.mjs
+apps/desktop/src-tauri/binaries/pvpn-*

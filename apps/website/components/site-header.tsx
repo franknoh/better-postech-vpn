@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AppIcon } from "@bpvpn/ui/brand/logo";
+import { RELEASES_URL } from "@/lib/config";
 
 const nav = [
   { href: "/#routing", label: "작동 방식" },
@@ -35,12 +36,12 @@ export function SiteHeader() {
               </li>
             ))}
           </ul>
-          <Link
-            href="/docs/build/"
+          <a
+            href={RELEASES_URL}
             className="inline-flex h-8 items-center rounded-sm border border-border bg-surface px-3 text-sm font-medium text-foreground shadow-sm transition-colors duration-150 hover:bg-surface-2"
           >
-            빌드 가이드
-          </Link>
+            다운로드
+          </a>
         </nav>
       </div>
     </header>

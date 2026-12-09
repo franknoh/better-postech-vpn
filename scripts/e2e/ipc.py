@@ -46,7 +46,10 @@ if __name__ == "__main__":
         assert r["type"] == "ok", r
         st = c.wait(["connected", "failed"])
         assert st["state"] == "connected", st
-        print("connected", st["tunnel"])
+        time.sleep(2.5)
+        rates = c.req({"type": "get_status"})["stats"]["rates"]
+        assert rates is not None and rates["direct_rx_bps"] is not None, rates
+        print("connected", st["tunnel"], "rates", rates)
     elif cmd == "full":
         spec = dict(SPEC, mode="full")
         assert c.req({"type": "update_routing", **spec})["type"] == "ok"

@@ -22,6 +22,8 @@ check_host() {
 }
 trap 'kill -INT ${DAEMON:-0} 2>/dev/null || true; sleep 1; check_host; rm -rf "$WORK"' EXIT
 mount --make-rprivate /
+# sysfs must reflect this network namespace (interface counters).
+mount -t sysfs sysfs /sys
 # Hide systemd-resolved so the resolv.conf backend is exercised.
 mount -t tmpfs tmpfs /run/systemd 2>/dev/null || true
 # A private resolv.conf that is a symlink, like NetworkManager/WSL setups.

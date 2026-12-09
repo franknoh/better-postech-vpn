@@ -192,6 +192,9 @@ pub struct AccountConfig {
     pub username: Option<String>,
     #[serde(default)]
     pub remember_password: bool,
+    /// The second-factor method last chosen, as offered by the server (e.g. "SMTP").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mfa_method: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]

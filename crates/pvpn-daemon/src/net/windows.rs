@@ -271,6 +271,20 @@ impl NetBackend for WindowsBackend {
             .map(|(_, d)| (d.total_received(), d.total_transmitted()))
     }
 
+    async fn route_interface(&self, dest: std::net::IpAddr) -> Option<String> {
+        // sysinfo names adapters by their friendly name (InterfaceAlias).
+        let script = format!(
+            "(Find-NetRoute -RemoteIPAddress '{dest}' | Select-Object -First 1).InterfaceAlias"
+        );
+        let out = run(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-Command", &script],
+        )
+        .await
+        .ok()?;
+        Some(out.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
     async fn cleanup_stale(&self, interface: Option<&str>, routes: &[IpNet], blocked: &[IpNet]) {
         if let Some(i) = interface {
             let _ = self.remove_routes(i, routes).await;

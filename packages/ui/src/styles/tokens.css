@@ -22,6 +22,7 @@
   --on-accent: #ffffff;
   --success: #15803d;
   --success-subtle: #ecfdf3;
+  --info: #0369a1;
   --warning: #b45309;
   --warning-subtle: #fffbeb;
   --danger: #c81e1e;
@@ -51,6 +52,7 @@
   --on-accent: #ffffff;
   --success: #4ade80;
   --success-subtle: #12251a;
+  --info: #7cc4ec;
   --warning: #fbbf24;
   --warning-subtle: #2a2110;
   --danger: #f87171;
@@ -80,6 +82,7 @@
   --color-on-accent: var(--on-accent);
   --color-success: var(--success);
   --color-success-subtle: var(--success-subtle);
+  --color-info: var(--info);
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
   --color-danger: var(--danger);

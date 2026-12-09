@@ -110,6 +110,18 @@ pub fn print_status(s: &DaemonStatus) {
             human_bytes(s.stats.rx_bytes),
             human_bytes(s.stats.tx_bytes)
         );
+        if let Some(r) = &s.stats.rates {
+            let mbps = |b: u64| format!("{:.1}", b as f64 / 1e6);
+            let direct = match (r.direct_rx_bps, r.direct_tx_bps) {
+                (Some(d), Some(u)) => format!(" · direct ↓{} ↑{} Mbps", mbps(d), mbps(u)),
+                _ => String::new(),
+            };
+            println!(
+                "  Speed     VPN ↓{} ↑{} Mbps{direct}",
+                mbps(r.vpn_rx_bps),
+                mbps(r.vpn_tx_bps)
+            );
+        }
     }
     println!(
         "  Routing   {}",

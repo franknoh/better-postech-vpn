@@ -55,7 +55,11 @@ test("internal links resolve", async ({ page, request }) => {
     const hrefs = await page.$$eval("a[href]", (as) => as.map((a) => (a as HTMLAnchorElement).href));
     for (const href of hrefs) {
       const url = new URL(href);
-      expect(url.hostname, `unexpected external link ${href}`).toBe("127.0.0.1");
+      // The only allowed external links are to the project's own GitHub.
+      if (url.hostname !== "127.0.0.1") {
+        expect(href, `unexpected external link ${href}`).toMatch(/^https:\/\/github\.com\/franknoh\/better-postech-vpn(\/|$)/);
+        continue;
+      }
       const target = url.pathname;
       if (seen.has(target)) continue;
       seen.add(target);
@@ -75,7 +79,15 @@ test("hero shows the connected product preview", async ({ page }) => {
   const preview = page.locator("figure", { hasText: "연결됨" }).first();
   await expect(preview).toBeVisible();
   await expect(preview.locator('[data-state="on"]')).toBeVisible();
-  await expect(page.getByText("정식 배포 준비 중").first()).toBeVisible();
+});
+
+test("download links point at the GitHub releases page", async ({ page }) => {
+  await page.goto("/");
+  const links = page.locator('a[href$="/releases/latest"]');
+  await expect(links.first()).toBeVisible();
+  for (const href of await links.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) {
+    expect(href).toBe("https://github.com/franknoh/better-postech-vpn/releases/latest");
+  }
 });
 
 test("faq disclosures work with the keyboard", async ({ page }) => {

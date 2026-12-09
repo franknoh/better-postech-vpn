@@ -47,7 +47,40 @@ pub enum Command {
 }
 
 const MAX_RETRIES: u32 = 8;
-const TICK: Duration = Duration::from_secs(2);
+const TICK: Duration = Duration::from_secs(1);
+
+/// Interface counters at one point in time (bytes received, sent).
+struct RateSample {
+    at: Instant,
+    vpn: (u64, u64),
+    phys: Option<(u64, u64)>,
+}
+
+/// Throughput between two samples. Direct traffic is the physical
+/// interface's traffic minus the tunnel's (whose packets also cross it,
+/// encrypted).
+fn compute_rates(prev: &RateSample, cur: &RateSample) -> Option<pvpn_core::state::Rates> {
+    let secs = cur.at.duration_since(prev.at).as_secs_f64();
+    if secs < 0.2 {
+        return None;
+    }
+    let bps = |bytes: u64| (bytes as f64 * 8.0 / secs).round() as u64;
+    let vrx = cur.vpn.0.saturating_sub(prev.vpn.0);
+    let vtx = cur.vpn.1.saturating_sub(prev.vpn.1);
+    let (drx, dtx) = match (prev.phys, cur.phys) {
+        (Some(p), Some(c)) => (
+            Some(bps(c.0.saturating_sub(p.0).saturating_sub(vrx))),
+            Some(bps(c.1.saturating_sub(p.1).saturating_sub(vtx))),
+        ),
+        _ => (None, None),
+    };
+    Some(pvpn_core::state::Rates {
+        vpn_rx_bps: bps(vrx),
+        vpn_tx_bps: bps(vtx),
+        direct_rx_bps: drx,
+        direct_tx_bps: dtx,
+    })
+}
 const NET_CHECK: Duration = Duration::from_secs(10);
 const LATENCY_EVERY: Duration = Duration::from_secs(10);
 
@@ -81,6 +114,9 @@ pub struct Controller<B: NetBackend> {
     blocked: BTreeSet<IpNet>,
     underlying: UnderlyingNetwork,
     counters_base: Option<(u64, u64)>,
+    /// Physical interface carrying the VPN connection, for direct throughput.
+    transport_iface: Option<String>,
+    rate_sample: Option<RateSample>,
     log: VecDeque<String>,
     last_net_check: Instant,
     last_latency: Instant,
@@ -162,6 +198,8 @@ impl<B: NetBackend> Controller<B> {
             blocked: BTreeSet::new(),
             underlying: UnderlyingNetwork::default(),
             counters_base: None,
+            transport_iface: None,
+            rate_sample: None,
             log: VecDeque::new(),
             last_net_check: Instant::now(),
             last_latency: Instant::now() - LATENCY_EVERY,
@@ -509,6 +547,15 @@ impl<B: NetBackend> Controller<B> {
             .map_err(net_err)?;
         self.underlying = self.backend.underlying(Some(&cfg.tundev)).await;
         self.counters_base = self.backend.interface_counters(&cfg.tundev).await;
+        self.transport_iface = match cfg.gateway {
+            Some(g) => self
+                .backend
+                .route_interface(g)
+                .await
+                .filter(|i| *i != cfg.tundev),
+            None => None,
+        };
+        self.rate_sample = None;
         let mut rec = RecoveryState::load().unwrap_or_default();
         rec.interface = Some(cfg.tundev.clone());
         let _ = rec.save();
@@ -693,6 +740,9 @@ impl<B: NetBackend> Controller<B> {
         self.dynamic.clear();
         self.plan = RoutePlan::default();
         self.counters_base = None;
+        self.transport_iface = None;
+        self.rate_sample = None;
+        self.status.stats.rates = None;
         RecoveryState::clear();
     }
 
@@ -735,6 +785,19 @@ impl<B: NetBackend> Controller<B> {
             let (brx, btx) = self.counters_base.unwrap_or((0, 0));
             self.status.stats.rx_bytes = rx.saturating_sub(brx);
             self.status.stats.tx_bytes = tx.saturating_sub(btx);
+            let phys = match &self.transport_iface {
+                Some(i) => self.backend.interface_counters(i).await,
+                None => None,
+            };
+            let now = RateSample {
+                at: Instant::now(),
+                vpn: (rx, tx),
+                phys,
+            };
+            if let Some(prev) = &self.rate_sample {
+                self.status.stats.rates = compute_rates(prev, &now);
+            }
+            self.rate_sample = Some(now);
         }
         if self.dynamic.expire(Instant::now()) {
             self.apply_plan().await;
@@ -745,6 +808,14 @@ impl<B: NetBackend> Controller<B> {
             if u != self.underlying {
                 tracing::info!("underlying network changed");
                 self.underlying = u;
+                if let Some(g) = t.gateway {
+                    self.transport_iface = self
+                        .backend
+                        .route_interface(g)
+                        .await
+                        .filter(|i| *i != t.tundev);
+                    self.rate_sample = None;
+                }
                 if let Some(proxy) = &self.proxy {
                     let up = self.underlying.dns_servers.clone();
                     proxy.update(|c| c.upstream = up);
@@ -893,5 +964,55 @@ impl<B: NetBackend> Controller<B> {
     #[doc(hidden)]
     pub fn token(&self) -> &str {
         &self.settings.token
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+
+    #[test]
+    fn direct_rate_excludes_tunnel_traffic() {
+        let t0 = Instant::now();
+        let prev = RateSample {
+            at: t0,
+            vpn: (1_000, 2_000),
+            phys: Some((10_000, 20_000)),
+        };
+        let cur = RateSample {
+            at: t0 + Duration::from_secs(2),
+            vpn: (1_000 + 250_000, 2_000 + 50_000),
+            phys: Some((10_000 + 260_000 + 125_000, 20_000 + 55_000 + 25_000)),
+        };
+        let r = compute_rates(&prev, &cur).unwrap();
+        assert_eq!(r.vpn_rx_bps, 1_000_000);
+        assert_eq!(r.vpn_tx_bps, 200_000);
+        // 135 KB over 2 s outside the tunnel (incl. 10 KB transport overhead).
+        assert_eq!(r.direct_rx_bps, Some(540_000));
+        assert_eq!(r.direct_tx_bps, Some(120_000));
+    }
+
+    #[test]
+    fn missing_physical_counters_give_no_direct_rate() {
+        let t0 = Instant::now();
+        let prev = RateSample {
+            at: t0,
+            vpn: (0, 0),
+            phys: None,
+        };
+        let cur = RateSample {
+            at: t0 + Duration::from_secs(1),
+            vpn: (125, 0),
+            phys: None,
+        };
+        let r = compute_rates(&prev, &cur).unwrap();
+        assert_eq!((r.vpn_rx_bps, r.direct_rx_bps), (1_000, None));
+        // Counter resets never produce huge numbers.
+        let back = RateSample {
+            at: t0 + Duration::from_secs(2),
+            vpn: (0, 0),
+            phys: None,
+        };
+        assert_eq!(compute_rates(&cur, &back).unwrap().vpn_rx_bps, 0);
     }
 }
