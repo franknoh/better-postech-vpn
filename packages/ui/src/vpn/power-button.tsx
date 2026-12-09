@@ -30,10 +30,10 @@ export function PowerButton({ state, cancellable = false, className, ...props }:
         state === "busy" && "border-accent/25 bg-surface text-accent-text/80 dark:bg-surface-2",
         state === "stopping" && "border-border-strong bg-surface text-faint-foreground dark:bg-surface-2",
         state === "on" && [
-          "border-accent/70 bg-[color-mix(in_srgb,var(--accent)_4%,var(--surface))] text-accent-text",
+          "border-accent/70 bg-surface text-accent-text dark:bg-surface-2",
           "shadow-[0_0_0_4px_rgb(166_25_85/0.07),0_4px_22px_rgb(166_25_85/0.22)]",
           "hover:shadow-[0_0_0_4px_rgb(166_25_85/0.10),0_4px_26px_rgb(166_25_85/0.28)]",
-          "dark:border-accent-text/60 dark:bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]",
+          "dark:border-accent-text/60",
           "dark:shadow-[0_0_0_4px_rgb(228_123_168/0.08),0_0_26px_rgb(228_123_168/0.20)]",
           "dark:hover:shadow-[0_0_0_4px_rgb(228_123_168/0.11),0_0_30px_rgb(228_123_168/0.26)]",
         ],
