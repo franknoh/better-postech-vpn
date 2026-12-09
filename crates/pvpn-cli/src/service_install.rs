@@ -181,6 +181,9 @@ pub mod windows {
 
     pub const SERVICE_NAME: &str = "BetterPOSTECHVPN";
 
+    // Returned by CreateServiceW when a service of the same name already exists.
+    const ERROR_SERVICE_EXISTS: i32 = 1073;
+
     pub fn install() -> Result<()> {
         let manager = ServiceManager::local_computer(
             None::<&str>,
@@ -198,11 +201,41 @@ pub mod windows {
             account_name: None,
             account_password: None,
         };
-        let service =
-            manager.create_service(&info, ServiceAccess::CHANGE_CONFIG | ServiceAccess::START)?;
-        service.set_description(
+        let access = ServiceAccess::CHANGE_CONFIG
+            | ServiceAccess::START
+            | ServiceAccess::STOP
+            | ServiceAccess::QUERY_STATUS;
+
+        // Make install idempotent. A service left over from a previous version
+        // (often pointing at an executable that has since moved or been
+        // deleted) would otherwise make CreateServiceW fail with
+        // ERROR_SERVICE_EXISTS, leaving a broken service that never starts. In
+        // that case we reuse it and repoint it at the current executable.
+        let service = match manager.create_service(&info, access) {
+            Ok(service) => service,
+            Err(windows_service::Error::Winapi(e))
+                if e.raw_os_error() == Some(ERROR_SERVICE_EXISTS) =>
+            {
+                let service = manager.open_service(SERVICE_NAME, access)?;
+                service.change_config(&info)?;
+                service
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let _ = service.set_description(
             "Network service for Better POSTECH VPN (routes and DNS for the POSTECH VPN tunnel)",
-        )?;
+        );
+
+        // Restart so the (possibly repointed) executable path takes effect.
+        if service.query_status()?.current_state != ServiceState::Stopped {
+            let _ = service.stop();
+            for _ in 0..20 {
+                if service.query_status()?.current_state == ServiceState::Stopped {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
         service.start::<&str>(&[])?;
         println!("Network service installed and started.");
         Ok(())
