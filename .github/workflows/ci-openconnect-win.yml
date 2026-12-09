@@ -1,0 +1,39 @@
+name: CI OpenConnect (Windows)
+
+# Fast feedback for the Windows OpenConnect bundle: builds and stages it without
+# the full Tauri release, so scripts/stage-openconnect-win.sh can be iterated on
+# in a few minutes. Run manually from the Actions tab.
+on:
+  workflow_dispatch:
+
+jobs:
+  stage:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            make
+            tar
+            unzip
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-gnutls
+            mingw-w64-x86_64-libxml2
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-lz4
+
+      - name: Build and stage OpenConnect
+        shell: msys2 {0}
+        run: ./scripts/stage-openconnect-win.sh
+
+      - name: Upload bundle for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: openconnect-win
+          path: apps/desktop/src-tauri/binaries/openconnect/

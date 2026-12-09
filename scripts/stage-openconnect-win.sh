@@ -1,32 +1,63 @@
 #!/usr/bin/env bash
 #
-# Stages a self-contained OpenConnect bundle for Windows into
-#   apps/desktop/src-tauri/binaries/openconnect/
-# namely openconnect.exe, its full MinGW DLL closure, and wintun.dll.
+# Builds OpenConnect for Windows from a pinned source release and stages a
+# self-contained bundle into apps/desktop/src-tauri/binaries/openconnect/ :
+# openconnect.exe, its full MinGW DLL closure, and wintun.dll.
 #
-# Run under the MSYS2 MINGW64 shell (see .github/workflows/release.yml), with
-# mingw-w64-x86_64-openconnect and mingw-w64-x86_64-binutils installed. The app
-# finds this folder next to the installed pvpn.exe at runtime, so Windows users
-# do not install OpenConnect themselves. Routing and DNS are driven by our own
-# --script hook, so no vpnc-script is bundled; wintun.dll is the tunnel adapter.
+# MSYS2 does not package openconnect, so we compile it (GnuTLS backend) under the
+# MSYS2 MINGW64 shell. See .github/workflows/release.yml for the toolchain and
+# library packages this expects. The app finds this folder next to the installed
+# pvpn.exe at runtime, so Windows users do not install OpenConnect themselves.
+# Routing and DNS are driven by our own --script hook, so no vpnc-script is
+# bundled; wintun.dll is the tunnel adapter.
 set -euo pipefail
 
 MB=/mingw64/bin
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/apps/desktop/src-tauri/binaries/openconnect"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 
-# Pinned Wintun release (verified by SHA-256; downloads are untrusted).
+# Pinned sources, verified by SHA-256 (downloads are untrusted).
+OC_VER=9.12
+OC_SHA=a2bedce3aa4dfe75e36e407e48e8e8bc91d46def5335ac9564fbf91bd4b2413e
 WINTUN_VER=0.14.1
 WINTUN_SHA=07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
-# 1) openconnect.exe plus every MinGW DLL it transitively needs. OpenConnect
-#    itself is installed by pacman, which verifies package signatures.
-test -f "$MB/openconnect.exe" || { echo "openconnect.exe not found in $MB" >&2; exit 1; }
-cp "$MB/openconnect.exe" "$OUT/"
+# 1) Build openconnect.exe from the pinned release tarball (configure is
+#    pre-generated in the tarball, so no autotools/autogen are needed).
+echo "== fetching openconnect ${OC_VER} =="
+curl -fsSL -o "$WORK/oc.tar.gz" "https://www.infradead.org/openconnect/download/openconnect-${OC_VER}.tar.gz"
+echo "${OC_SHA}  $WORK/oc.tar.gz" | sha256sum -c -
+tar -xzf "$WORK/oc.tar.gz" -C "$WORK"
+SRC="$WORK/openconnect-${OC_VER}"
 
+echo "== configuring =="
+mkdir "$SRC/build"
+( cd "$SRC/build" && ../configure \
+    --disable-dependency-tracking \
+    --with-gnutls --without-openssl \
+    --without-stoken --without-libproxy --without-libpskc \
+    --without-gssapi --without-libpcsclite \
+    --disable-nls \
+    --with-vpnc-script=vpnc-script-win.js )
+
+echo "== building =="
+make -C "$SRC/build" -j"$(nproc)"
+
+# Libtool may leave a wrapper at the build root and the real PE under .libs.
+OCEXE=""
+while read -r f; do
+  if file "$f" | grep -q 'PE32'; then OCEXE="$f"; break; fi
+done < <(find "$SRC/build" -name openconnect.exe)
+[ -n "$OCEXE" ] || { echo "built openconnect.exe not found" >&2; exit 1; }
+cp "$OCEXE" "$OUT/"
+
+# 2) Recursively collect the MinGW DLLs it needs. System DLLs (KERNEL32, etc.)
+#    are provided by Windows and skipped.
 declare -A seen=()
 queue=("openconnect.exe")
 while [ "${#queue[@]}" -gt 0 ]; do
@@ -34,8 +65,6 @@ while [ "${#queue[@]}" -gt 0 ]; do
   queue=("${queue[@]:1}")
   [ -n "${seen[$cur]:-}" ] && continue
   seen[$cur]=1
-  # Only DLLs that ship in the MinGW prefix are ours to bundle; system DLLs
-  # (KERNEL32, etc.) are provided by Windows.
   while read -r dll; do
     [ -z "$dll" ] && continue
     if [ -z "${seen[$dll]:-}" ] && [ -f "$MB/$dll" ]; then
@@ -45,20 +74,19 @@ while [ "${#queue[@]}" -gt 0 ]; do
   done < <(objdump -p "$OUT/$cur" 2>/dev/null | awk '/DLL Name:/ {print $3}')
 done
 
-# 2) wintun.dll (OpenConnect 9 loads it as the Windows tunnel adapter).
-tmp="$(mktemp -d)"
-curl -fsSL -o "$tmp/wintun.zip" "https://www.wintun.net/builds/wintun-${WINTUN_VER}.zip"
-echo "${WINTUN_SHA}  $tmp/wintun.zip" | sha256sum -c -
-unzip -j -o "$tmp/wintun.zip" "wintun/bin/amd64/wintun.dll" -d "$OUT"
-rm -rf "$tmp"
+# 3) wintun.dll (OpenConnect 9 loads it as the Windows tunnel adapter).
+echo "== fetching wintun ${WINTUN_VER} =="
+curl -fsSL -o "$WORK/wintun.zip" "https://www.wintun.net/builds/wintun-${WINTUN_VER}.zip"
+echo "${WINTUN_SHA}  $WORK/wintun.zip" | sha256sum -c -
+unzip -j -o "$WORK/wintun.zip" "wintun/bin/amd64/wintun.dll" -d "$OUT"
 
-# 3) Prove the DLL closure is complete: run openconnect with PATH pointing only
-#    at a copy of the staged folder. A missing DLL makes this fail the build
-#    here, before anything is packaged or published.
-probe="$(mktemp -d)"
+# 4) Prove the DLL closure is complete: run openconnect with PATH pointing only
+#    at a copy of the staged folder. A missing DLL fails the build here, before
+#    anything is packaged or published.
+probe="$WORK/probe"
+mkdir "$probe"
 cp -r "$OUT/." "$probe/"
 ( cd "$probe" && PATH="$probe" ./openconnect.exe --version )
-rm -rf "$probe"
 
 echo "staged $(find "$OUT" -maxdepth 1 -type f | wc -l) files into $OUT"
 ls -la "$OUT"
