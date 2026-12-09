@@ -1,0 +1,48 @@
+# Testing
+
+## Automated
+
+```sh
+cargo test --workspace                 # Rust unit + integration tests
+pnpm --filter @bpvpn/desktop test      # UI unit tests (Vitest)
+pnpm --filter @bpvpn/desktop test:e2e  # UI flows (Playwright, in-memory backend)
+pnpm --filter @bpvpn/website test:e2e  # Website (Playwright)
+sudo scripts/e2e/linux-netns.sh target/debug/pvpn
+```
+
+The Linux netns script runs the daemon in a private network + mount namespace
+with a fake OpenConnect (a real TUN device and the real `pvpn hook`) and asserts
+routes, transport protection, exclusions, DNS takeover, mode switching,
+throughput, clean disconnect, and crash recovery. It never touches the host's
+routes or `/etc/resolv.conf`.
+
+## Manual HEMOS integration test
+
+Real authentication against `vpn.postech.ac.kr` cannot be exercised in CI because
+it requires live HEMOS credentials, which are never committed. Verify it by hand:
+
+1. Install the network service: `sudo pvpn service install` (adds you to the
+   `better-postech-vpn` group / registers the launchd/Windows service).
+2. `pvpn connect` (or the desktop app). Enter your HEMOS ID and password.
+   - **Expected:** with the default `BIG-IP Edge Client` User-Agent, POSTECH's
+     native-client policy applies and no second factor is requested. If the
+     server does present MFA, the prompt is rendered from the server's own form
+     (SMTP email code or authenticator app); enter the code.
+   - To force the browser logon policy instead, set `PVPN_USER_AGENT` to a browser
+     string before connecting.
+3. Confirm the session: `pvpn status` shows **Connected**, a latency figure, and
+   live VPN / direct throughput.
+4. Verify routing:
+   - `pvpn explain vpn.postech.ac.kr` → direct (transport), via the physical
+     interface.
+   - `pvpn explain library.postech.ac.kr` → VPN.
+   - A non-campus host (e.g. `pvpn explain example.com`) → direct.
+   - From a shell, check a campus resource is reachable and that general traffic
+     still uses your normal connection.
+5. `pvpn disconnect` (or quit the app) and confirm routes and DNS are restored
+   (`ip route show proto 213` is empty on Linux; `/etc/resolv.conf` unchanged).
+6. Kill the daemon mid-session (`kill -9`) and restart it; confirm it recovers —
+   stale routes/DNS removed, orphaned OpenConnect stopped.
+
+Record the OpenConnect version and platform; attach `pvpn diagnostics` output
+(which already redacts credentials, cookies, and tokens) to any bug report.
