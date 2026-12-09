@@ -24,9 +24,6 @@ jobs:
           - platform: macos-latest # Apple silicon
             target: aarch64-apple-darwin
             args: "--target aarch64-apple-darwin"
-          - platform: macos-13 # Intel
-            target: x86_64-apple-darwin
-            args: "--target x86_64-apple-darwin"
           - platform: windows-latest
             target: ""
             args: ""
@@ -86,7 +83,6 @@ jobs:
           case "${{ matrix.platform }}" in
             ubuntu-22.04)   src="target/release/pvpn";                        name="pvpn-linux-x86_64" ;;
             macos-latest)   src="target/aarch64-apple-darwin/release/pvpn";   name="pvpn-macos-aarch64" ;;
-            macos-13)       src="target/x86_64-apple-darwin/release/pvpn";    name="pvpn-macos-x86_64" ;;
             windows-latest) src="target/release/pvpn.exe";                    name="pvpn-windows-x86_64.exe" ;;
           esac
           cp "$src" "$name"
