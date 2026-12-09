@@ -54,6 +54,11 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "연결", exact: true }).last().click();
     await expect(page.getByTestId("auth-error")).toBeVisible();
     await shot(page, `auth-invalid-${theme}`);
+    // The one-time-code prompt only appears for MFA-enrolled accounts (connect=mfa).
+    await page.goto(`/?scenario=first-launch&theme=${theme}&lang=ko&connect=mfa`);
+    await page.getByRole("button", { name: "설치" }).click();
+    await page.getByRole("button", { name: "연결", exact: true }).click();
+    await page.getByLabel("HEMOS ID").fill("hemos");
     await page.getByLabel("비밀번호", { exact: true }).fill("secret");
     await page.getByRole("button", { name: "연결", exact: true }).last().click();
     await expect(page.getByLabel("인증 코드")).toBeVisible();

@@ -31,7 +31,7 @@ describe("App", () => {
     expect(screen.getByTestId("elapsed").textContent).toMatch(/^01:24:0\d$/);
   });
 
-  it("renders the server's MFA choices and requires all fields", async () => {
+  it("signs in with id/password only, with no second-factor selector", async () => {
     setup("scenario=first-launch&lang=en");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Install" }));
@@ -41,8 +41,9 @@ describe("App", () => {
     const dialog = await screen.findByTestId("auth-dialog");
     const connect = within(dialog).getByRole("button", { name: "Connect" });
     expect(connect).toBeDisabled();
-    expect(within(dialog).getByRole("radio", { name: "Email code" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: "Authenticator app" })).toBeInTheDocument();
+    // The `auth` method field is submitted automatically; no choice is shown.
+    expect(within(dialog).queryByRole("radio", { name: "Email code" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radio", { name: "Authenticator app" })).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("HEMOS ID"), "hemos");
     await user.type(within(dialog).getByLabelText("Password"), "pw");
     expect(connect).toBeEnabled();

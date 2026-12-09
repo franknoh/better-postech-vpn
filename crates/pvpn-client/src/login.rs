@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use pvpn_auth::{AuthPrompt, FieldKind, FieldRole, FormField};
+use pvpn_auth::{AuthPrompt, ChoiceOption, FieldKind, FieldRole, FormField};
 
 /// Inputs known before a prompt is shown.
 #[derive(Debug, Clone, Default)]
@@ -26,14 +26,21 @@ pub fn autofill<'a>(
             FieldRole::Username => input.username.clone(),
             FieldRole::Password => input.password.clone(),
             FieldRole::Otp => input.otp.clone(),
+            // POSTECH's logon page carries an `auth` method field (SMTP/QR) that
+            // the server requires to be submitted, but for accounts without an
+            // enrolled second factor the logon then completes with no challenge
+            // at all. So we never prompt for it: we submit the user's chosen
+            // method if they set one, otherwise a sensible default, keeping the
+            // normal flow id/pw only. When the account genuinely has MFA, the
+            // server answers with a real challenge page, which is surfaced as a
+            // separate OTP prompt (FieldRole::Otp) on the next step.
             FieldRole::MfaMethod => match (&f.kind, &input.mfa_method) {
                 (FieldKind::Choice { options }, Some(m)) => options
                     .iter()
                     .find(|o| o.value.eq_ignore_ascii_case(m))
-                    .map(|o| o.value.clone()),
-                (FieldKind::Choice { options }, None) if options.len() == 1 => {
-                    Some(options[0].value.clone())
-                }
+                    .map(|o| o.value.clone())
+                    .or_else(|| default_mfa_method(options)),
+                (FieldKind::Choice { options }, None) => default_mfa_method(options),
                 _ => None,
             },
             _ => None,
@@ -46,6 +53,19 @@ pub fn autofill<'a>(
         }
     }
     (values, missing)
+}
+
+/// The method to submit for the logon-page `auth` field when the user has not
+/// explicitly chosen one. Prefers an option the server pre-selected, then the
+/// authenticator method (`QR`, which triggers no email), then the first option
+/// offered. Returns `None` only when the server offered no options at all.
+fn default_mfa_method(options: &[ChoiceOption]) -> Option<String> {
+    options
+        .iter()
+        .find(|o| o.selected)
+        .or_else(|| options.iter().find(|o| o.value.eq_ignore_ascii_case("QR")))
+        .or_else(|| options.first())
+        .map(|o| o.value.clone())
 }
 
 /// A friendly name for a server-offered second-factor method. Unknown
@@ -121,14 +141,35 @@ mod tests {
         );
         assert_eq!(v.get("auth").unwrap(), "QR");
         assert!(missing.is_empty());
-        let (_, missing) = autofill(
+        // With only a username, the password is still required, but the `auth`
+        // method is auto-resolved (no second-factor prompt).
+        let (v, missing) = autofill(
             &p,
             &LoginInput {
                 username: Some("u".into()),
                 ..Default::default()
             },
         );
-        assert_eq!(missing.len(), 2);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].role, FieldRole::Password);
+        assert_eq!(v.get("auth").unwrap(), "QR");
+    }
+
+    #[test]
+    fn auth_method_defaults_without_prompting() {
+        // No mfa_method set: `auth` must be filled (POSTECH requires the field),
+        // preferring the authenticator method, and never left as "missing".
+        let p = prompt();
+        let (v, missing) = autofill(
+            &p,
+            &LoginInput {
+                username: Some("u".into()),
+                password: Some("p".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(v.get("auth").unwrap(), "QR");
+        assert!(missing.is_empty());
     }
 
     #[test]

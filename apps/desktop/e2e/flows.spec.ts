@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("first launch: install service, sign in with MFA, disconnect", async ({ page }) => {
+test("first launch: install service, sign in with id/password, disconnect", async ({ page }) => {
   await page.goto("/?scenario=first-launch&lang=ko");
   const power = page.getByRole("button", { name: "연결", exact: true });
   await expect(power).toBeDisabled();
@@ -13,6 +13,9 @@ test("first launch: install service, sign in with MFA, disconnect", async ({ pag
   await expect(dialog.getByText("vpn.postech.ac.kr")).toBeVisible();
   // Remember password is unchecked by default.
   await expect(dialog.getByRole("checkbox", { name: "비밀번호 저장" })).not.toBeChecked();
+  // No second-factor selector: the native logon is id/password only.
+  await expect(dialog.getByRole("radio", { name: "이메일 인증 코드" })).toHaveCount(0);
+  await expect(dialog.getByRole("radio", { name: "인증 앱 (OTP)" })).toHaveCount(0);
   // The password visibility toggle works.
   await dialog.getByLabel("HEMOS ID").fill("hemos");
   const pw = dialog.getByLabel("비밀번호", { exact: true });
@@ -20,10 +23,30 @@ test("first launch: install service, sign in with MFA, disconnect", async ({ pag
   await expect(pw).toHaveAttribute("type", "password");
   await dialog.getByRole("button", { name: "비밀번호 표시" }).click();
   await expect(pw).toHaveAttribute("type", "text");
-  // MFA methods come from the server's form.
-  await expect(dialog.getByRole("radio", { name: "이메일 인증 코드" })).toBeChecked();
   await dialog.getByRole("button", { name: "연결", exact: true }).click();
 
+  // Signed straight in, no challenge.
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("status")).toHaveText("연결됨");
+  await expect(page.getByTestId("elapsed")).toHaveText(/^00:00:0\d$/);
+
+  await page.getByRole("button", { name: "연결 해제" }).click();
+  await expect(page.getByTestId("status")).toHaveText("연결 안 됨");
+});
+
+test("second factor: an MFA-enrolled account enters a one-time code", async ({ page }) => {
+  await page.goto("/?scenario=first-launch&lang=ko&connect=mfa");
+  await page.getByRole("button", { name: "설치" }).click();
+  const power = page.getByRole("button", { name: "연결", exact: true });
+  await expect(power).toBeEnabled();
+  await power.click();
+
+  const dialog = page.getByTestId("auth-dialog");
+  await dialog.getByLabel("HEMOS ID").fill("hemos");
+  await dialog.getByLabel("비밀번호", { exact: true }).fill("secret");
+  await dialog.getByRole("button", { name: "연결", exact: true }).click();
+
+  // The server asked for a code, so the challenge prompt appears.
   await expect(dialog.getByRole("heading", { name: "추가 인증" })).toBeVisible();
   await expect(dialog.getByText("h***@postech.ac.kr")).toBeVisible();
   await dialog.getByLabel("인증 코드").fill("000000");
@@ -34,10 +57,6 @@ test("first launch: install service, sign in with MFA, disconnect", async ({ pag
 
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("status")).toHaveText("연결됨");
-  await expect(page.getByTestId("elapsed")).toHaveText(/^00:00:0\d$/);
-
-  await page.getByRole("button", { name: "연결 해제" }).click();
-  await expect(page.getByTestId("status")).toHaveText("연결 안 됨");
 });
 
 test("cancel sign-in returns to disconnected", async ({ page }) => {

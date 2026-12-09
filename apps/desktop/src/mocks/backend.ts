@@ -17,20 +17,12 @@ const LOGON: PromptView = {
   kind: "logon",
   title: null,
   message: null,
+  // The server's logon-page `auth` method field is submitted automatically by
+  // the backend and never shown (it is not a real second factor); accounts with
+  // MFA enrolled get a separate challenge afterwards.
   fields: [
     { name: "username", role: "username", kind: "text", label: "ID", options: [], value: null },
     { name: "password", role: "password", kind: "password", label: "Password", options: [], value: null },
-    {
-      name: "auth",
-      role: "mfa_method",
-      kind: "choice",
-      label: "2차인증 선택",
-      options: [
-        { value: "SMTP", label: "이메일 인증 코드" },
-        { value: "QR", label: "인증 앱 (OTP)" },
-      ],
-      value: "SMTP",
-    },
   ],
   error: null,
   remember: false,
@@ -334,7 +326,7 @@ export function installMockBackend(params: URLSearchParams) {
           }
           if (params.get("connect") === "enrollment") return { type: "browser", reason: "enrollment", url: "https://vpn.postech.ac.kr/" };
           remember = snap.account.remember_password;
-          return prompt(params.get("connect") === "mfa" ? CHALLENGE : LOGON);
+          return prompt(LOGON);
         }
         case "auth_submit": {
           const sub = a.submission as { values: Record<string, string>; remember: boolean };
@@ -347,8 +339,13 @@ export function installMockBackend(params: URLSearchParams) {
           if (pending?.kind === "logon") {
             username = sub.values.username ?? username;
             if (sub.values.password === "wrong") return prompt(LOGON, "invalid_credentials");
-            if (sub.values.auth === "QR") return prompt({ ...CHALLENGE, title: "Authenticator app", message: "Enter the code from your authenticator app." });
-            return prompt(CHALLENGE);
+            // Normal accounts sign in with id/pw only. Only accounts with MFA
+            // enrolled (connect=mfa) get a second-factor challenge afterwards.
+            if (params.get("connect") === "mfa") return prompt(CHALLENGE);
+            pending = null;
+            snap.account = { username, remember_password: remember, has_saved_password: remember };
+            goConnected();
+            return { type: "connected" };
           }
           if (pending?.kind === "challenge") {
             if (sub.values._F5_challenge === "000000") return prompt(CHALLENGE, "mfa_failed");

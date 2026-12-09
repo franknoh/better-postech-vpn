@@ -77,9 +77,14 @@ pub struct AuthSubmission {
 }
 
 fn view(p: &AuthPrompt, s: &AuthSession, korean: bool) -> PromptView {
+    // The logon-page `auth` method field is submitted automatically (see
+    // pvpn_client::login::autofill): POSTECH requires it, but it is not a real
+    // second factor, so it is never shown. A genuine second factor arrives
+    // later as its own challenge prompt (FieldRole::Otp).
     let fields = p
         .fields
         .iter()
+        .filter(|f| f.role != FieldRole::MfaMethod)
         .map(|f| {
             let (kind, options) = match &f.kind {
                 FieldKind::Text => ("text", vec![]),
