@@ -44,31 +44,57 @@ pub fn filter_env(vars: impl IntoIterator<Item = (String, String)>) -> BTreeMap<
         .collect()
 }
 
-/// Appends one line to the service log file. The hook runs as a short-lived
-/// child of OpenConnect whose stderr is discarded, so this is the only place
-/// its progress and failures become visible.
+/// Appends one line to a dedicated hook log file. The hook runs as a
+/// short-lived child of OpenConnect whose stderr is discarded, so this is the
+/// only place its progress and failures become visible. It writes to its own
+/// `hook.log` (not the service log the daemon holds open) and flushes
+/// explicitly, trying a chain of locations so a single unwritable directory
+/// cannot silence it.
 fn hook_log(msg: &str) {
     use std::io::Write;
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let path = pvpn_core::paths::service_log_file();
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
+    let pid = std::process::id();
+    let mut candidates: Vec<std::path::PathBuf> =
+        vec![pvpn_core::paths::service_state_dir().join("hook.log")];
+    #[cfg(windows)]
     {
-        let _ = writeln!(f, "[{secs}] HOOK {msg}");
+        if let Some(pd) = std::env::var_os("ProgramData") {
+            candidates.push(
+                std::path::PathBuf::from(pd)
+                    .join(pvpn_core::paths::DIR_NAME)
+                    .join("hook.log"),
+            );
+        }
+        candidates.push(std::path::PathBuf::from(r"C:\ProgramData\better-postech-vpn\hook.log"));
+    }
+    if let Some(tmp) = std::env::var_os("TEMP").or_else(|| std::env::var_os("TMPDIR")) {
+        candidates.push(std::path::PathBuf::from(tmp).join("pvpn-hook.log"));
+    }
+    for path in candidates {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            if writeln!(f, "[{secs}] HOOK pid={pid} {msg}").is_ok() {
+                let _ = f.flush();
+                return;
+            }
+        }
     }
 }
 
 /// Entry point of `pvpn hook`. Returns the process exit code.
 pub async fn hook_main() -> i32 {
+    hook_log("entry");
     let Ok(token) = std::env::var(TOKEN_ENV) else {
+        hook_log("no token in environment (not started by the service)");
         eprintln!("pvpn hook: must be started by the Better POSTECH VPN service");
         return 2;
     };
@@ -76,7 +102,10 @@ pub async fn hook_main() -> i32 {
         std::env::var(SOCKET_ENV).unwrap_or_else(|_| pvpn_core::paths::service_endpoint());
     let env = filter_env(std::env::vars());
     let reason = env.get("reason").cloned().unwrap_or_default();
-    hook_log(&format!("start reason={reason} endpoint={endpoint}"));
+    hook_log(&format!(
+        "start reason={reason} endpoint={endpoint} token_len={}",
+        token.len()
+    ));
     let mut conn = match pvpn_core::transport::connect(&endpoint).await {
         Ok(c) => c,
         Err(e) => {
@@ -88,6 +117,7 @@ pub async fn hook_main() -> i32 {
             return 1;
         }
     };
+    hook_log("connected to service");
     let req = Request::Hook(HookEvent {
         token: Secret(token),
         reason,
