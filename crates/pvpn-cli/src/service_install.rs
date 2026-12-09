@@ -264,8 +264,39 @@ pub mod windows {
     }
 
     fn service_main(_args: Vec<OsString>) {
+        use std::sync::{Arc, Mutex};
+        use service_control_handler::ServiceStatusHandle;
+
+        let status = |state, accept, wait_hint| ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: state,
+            controls_accepted: accept,
+            exit_code: ServiceExitCode::Win32(0),
+            checkpoint: 0,
+            wait_hint,
+            process_id: None,
+        };
+
+        // The control handler runs on a separate thread and must acknowledge a
+        // stop at once. Share the status handle so it can report StopPending
+        // immediately: tearing down the tunnel takes a few seconds, and without
+        // that report SCM (and `net stop`) would consider the stop failed and
+        // the installer could not replace the locked executable.
+        let handle_cell: Arc<Mutex<Option<ServiceStatusHandle>>> = Arc::new(Mutex::new(None));
+        let hc = handle_cell.clone();
         let handler = service_control_handler::register(SERVICE_NAME, move |event| match event {
             ServiceControl::Stop | ServiceControl::Shutdown => {
+                if let Some(h) = hc.lock().unwrap().as_ref() {
+                    let _ = h.set_service_status(ServiceStatus {
+                        service_type: ServiceType::OWN_PROCESS,
+                        current_state: ServiceState::StopPending,
+                        controls_accepted: ServiceControlAccept::empty(),
+                        exit_code: ServiceExitCode::Win32(0),
+                        checkpoint: 0,
+                        wait_hint: Duration::from_secs(30),
+                        process_id: None,
+                    });
+                }
                 pvpn_daemon::STOP
                     .get_or_init(tokio::sync::Notify::new)
                     .notify_one();
@@ -275,25 +306,21 @@ pub mod windows {
             _ => ServiceControlHandlerResult::NotImplemented,
         });
         let Ok(handle) = handler else { return };
-        let status = |state, accept| ServiceStatus {
-            service_type: ServiceType::OWN_PROCESS,
-            current_state: state,
-            controls_accepted: accept,
-            exit_code: ServiceExitCode::Win32(0),
-            checkpoint: 0,
-            wait_hint: Duration::from_secs(10),
-            process_id: None,
-        };
+        *handle_cell.lock().unwrap() = Some(handle);
         let _ = handle.set_service_status(status(
             ServiceState::Running,
             ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+            Duration::from_secs(10),
         ));
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
             .expect("runtime");
         let _ = rt.block_on(pvpn_daemon::run(pvpn_daemon::ServiceOptions::default()));
-        let _ =
-            handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()));
+        let _ = handle.set_service_status(status(
+            ServiceState::Stopped,
+            ServiceControlAccept::empty(),
+            Duration::from_secs(0),
+        ));
     }
 }
