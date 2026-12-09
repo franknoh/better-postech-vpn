@@ -34,7 +34,10 @@ impl RecoveryState {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?)?;
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?,
+        )?;
         std::fs::rename(tmp, p)
     }
 
@@ -59,7 +62,10 @@ mod tests {
         let s = RecoveryState {
             interface: Some("pvpn0".into()),
             routes: vec!["141.223.0.0/17".parse().unwrap()],
-            dns: Some(AppliedDns::ResolvConf { original: "nameserver 1.1.1.1\n".into() }),
+            dns: Some(AppliedDns::ResolvConf {
+                original: "nameserver 1.1.1.1\n".into(),
+                symlink: Some("/run/NetworkManager/resolv.conf".into()),
+            }),
             ..Default::default()
         };
         s.save().unwrap();

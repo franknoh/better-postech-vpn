@@ -1,0 +1,258 @@
+//! Installation of the network service: systemd (Linux), launchd (macOS)
+//! and the Service Control Manager (Windows). Requires administrator rights.
+
+use anyhow::Result;
+#[cfg(unix)]
+use anyhow::{Context, bail};
+
+#[cfg(target_os = "linux")]
+const UNIT_PATH: &str = "/etc/systemd/system/better-postech-vpn.service";
+#[cfg(target_os = "macos")]
+const PLIST_PATH: &str = "/Library/LaunchDaemons/dev.franknoh.better-postech-vpn.plist";
+
+#[cfg(unix)]
+fn require_root() -> Result<()> {
+    if !nix::unistd::Uid::effective().is_root() {
+        bail!("administrator rights are required (try: sudo pvpn service install)");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn sh(program: &str, args: &[&str]) -> Result<()> {
+    let st = std::process::Command::new(program)
+        .args(args)
+        .status()
+        .with_context(|| format!("running {program}"))?;
+    if !st.success() {
+        bail!("{program} {} failed", args.join(" "));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn invoking_user(user: Option<String>) -> Option<String> {
+    user.or_else(|| std::env::var("SUDO_USER").ok())
+        .or_else(|| {
+            std::env::var("PKEXEC_UID").ok().and_then(|uid| {
+                uid.parse()
+                    .ok()
+                    .and_then(|u| {
+                        nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(u))
+                            .ok()
+                            .flatten()
+                    })
+                    .map(|u| u.name)
+            })
+        })
+        .filter(|u| u != "root")
+}
+
+#[cfg(target_os = "linux")]
+pub fn install(user: Option<String>) -> Result<()> {
+    require_root()?;
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let unit = format!(
+        "[Unit]\n\
+         Description=Better POSTECH VPN network service\n\
+         Documentation=man:pvpn(1)\n\
+         After=network-online.target\n\
+         Wants=network-online.target\n\n\
+         [Service]\n\
+         Type=simple\n\
+         ExecStart={} daemon\n\
+         Restart=on-failure\n\
+         RestartSec=2\n\
+         RuntimeDirectory=better-postech-vpn\n\
+         StateDirectory=better-postech-vpn\n\
+         CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID\n\
+         NoNewPrivileges=yes\n\
+         ProtectHome=read-only\n\n\
+         [Install]\n\
+         WantedBy=multi-user.target\n",
+        exe.display()
+    );
+    std::fs::write(UNIT_PATH, unit)?;
+    let group = pvpn_daemon::server::SERVICE_GROUP;
+    if nix::unistd::Group::from_name(group)?.is_none() {
+        sh("groupadd", &["--system", group])?;
+    }
+    match invoking_user(user) {
+        Some(u) => {
+            sh("usermod", &["-aG", group, &u])?;
+            println!("Added {u} to the '{group}' group (takes effect at next login).");
+        }
+        None => println!("Add desktop users to the '{group}' group to let them control the VPN."),
+    }
+    sh("systemctl", &["daemon-reload"])?;
+    sh(
+        "systemctl",
+        &["enable", "--now", "better-postech-vpn.service"],
+    )?;
+    println!("Network service installed and started.");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn uninstall() -> Result<()> {
+    require_root()?;
+    let _ = sh(
+        "systemctl",
+        &["disable", "--now", "better-postech-vpn.service"],
+    );
+    let _ = std::fs::remove_file(UNIT_PATH);
+    let _ = sh("systemctl", &["daemon-reload"]);
+    println!("Network service removed.");
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn install(user: Option<String>) -> Result<()> {
+    require_root()?;
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let mut extra = String::new();
+    if let Some(u) = invoking_user(user) {
+        if let Ok(Some(pw)) = nix::unistd::User::from_name(&u) {
+            extra = format!("<string>--allow-uid</string><string>{}</string>", pw.uid);
+        }
+    }
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.franknoh.better-postech-vpn</string>
+  <key>ProgramArguments</key><array><string>{}</string><string>daemon</string>{extra}</array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>/Library/Logs/better-postech-vpn.log</string>
+</dict>
+</plist>
+"#,
+        exe.display()
+    );
+    let _ = sh("launchctl", &["bootout", "system", PLIST_PATH]);
+    std::fs::write(PLIST_PATH, plist)?;
+    sh("launchctl", &["bootstrap", "system", PLIST_PATH])?;
+    println!("Network service installed and started.");
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn uninstall() -> Result<()> {
+    require_root()?;
+    let _ = sh("launchctl", &["bootout", "system", PLIST_PATH]);
+    let _ = std::fs::remove_file(PLIST_PATH);
+    println!("Network service removed.");
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn install(_user: Option<String>) -> Result<()> {
+    windows::install()
+}
+
+#[cfg(windows)]
+pub fn uninstall() -> Result<()> {
+    windows::uninstall()
+}
+
+#[cfg(windows)]
+pub mod windows {
+    use std::ffi::OsString;
+    use std::time::Duration;
+
+    use anyhow::Result;
+    use windows_service::service::{
+        ServiceAccess, ServiceControl, ServiceControlAccept, ServiceErrorControl, ServiceExitCode,
+        ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
+    };
+    use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+    use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
+    use windows_service::{define_windows_service, service_dispatcher};
+
+    pub const SERVICE_NAME: &str = "BetterPOSTECHVPN";
+
+    pub fn install() -> Result<()> {
+        let manager = ServiceManager::local_computer(
+            None::<&str>,
+            ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
+        )?;
+        let info = ServiceInfo {
+            name: OsString::from(SERVICE_NAME),
+            display_name: OsString::from("Better POSTECH VPN"),
+            service_type: ServiceType::OWN_PROCESS,
+            start_type: ServiceStartType::AutoStart,
+            error_control: ServiceErrorControl::Normal,
+            executable_path: std::env::current_exe()?,
+            launch_arguments: vec![OsString::from("daemon"), OsString::from("--service")],
+            dependencies: vec![],
+            account_name: None,
+            account_password: None,
+        };
+        let service =
+            manager.create_service(&info, ServiceAccess::CHANGE_CONFIG | ServiceAccess::START)?;
+        service.set_description(
+            "Network service for Better POSTECH VPN (routes and DNS for the POSTECH VPN tunnel)",
+        )?;
+        service.start::<&str>(&[])?;
+        println!("Network service installed and started.");
+        Ok(())
+    }
+
+    pub fn uninstall() -> Result<()> {
+        let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+        let service = manager.open_service(
+            SERVICE_NAME,
+            ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE,
+        )?;
+        if service.query_status()?.current_state != ServiceState::Stopped {
+            let _ = service.stop();
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        service.delete()?;
+        println!("Network service removed.");
+        Ok(())
+    }
+
+    define_windows_service!(ffi_service_main, service_main);
+
+    pub fn run_as_service() -> Result<()> {
+        service_dispatcher::start(SERVICE_NAME, ffi_service_main)?;
+        Ok(())
+    }
+
+    fn service_main(_args: Vec<OsString>) {
+        let handler = service_control_handler::register(SERVICE_NAME, move |event| match event {
+            ServiceControl::Stop | ServiceControl::Shutdown => {
+                pvpn_daemon::STOP
+                    .get_or_init(tokio::sync::Notify::new)
+                    .notify_one();
+                ServiceControlHandlerResult::NoError
+            }
+            ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+            _ => ServiceControlHandlerResult::NotImplemented,
+        });
+        let Ok(handle) = handler else { return };
+        let status = |state, accept| ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state: state,
+            controls_accepted: accept,
+            exit_code: ServiceExitCode::Win32(0),
+            checkpoint: 0,
+            wait_hint: Duration::from_secs(10),
+            process_id: None,
+        };
+        let _ = handle.set_service_status(status(
+            ServiceState::Running,
+            ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+        ));
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let _ = rt.block_on(pvpn_daemon::run(pvpn_daemon::ServiceOptions::default()));
+        let _ =
+            handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()));
+    }
+}

@@ -47,9 +47,14 @@ impl Framed {
             return Ok(None);
         }
         if self.line.len() > MAX_MESSAGE_BYTES {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "message too large"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "message too large",
+            ));
         }
-        serde_json::from_slice(&self.line).map(Some).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        serde_json::from_slice(&self.line)
+            .map(Some)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 }
 
@@ -95,8 +100,13 @@ mod tests {
         b.send(&Response::Ok).await.unwrap();
         assert_eq!(a.recv::<Response>().await.unwrap(), Some(Response::Ok));
         // Oversized frames are rejected.
-        let big = format!("{{\"type\":\"explain\",\"target\":\"{}\"}}", "a".repeat(MAX_MESSAGE_BYTES + 10));
-        a.send(&serde_json::from_str::<serde_json::Value>(&big).unwrap()).await.unwrap();
+        let big = format!(
+            "{{\"type\":\"explain\",\"target\":\"{}\"}}",
+            "a".repeat(MAX_MESSAGE_BYTES + 10)
+        );
+        a.send(&serde_json::from_str::<serde_json::Value>(&big).unwrap())
+            .await
+            .unwrap();
         assert!(b.recv::<Request>().await.is_err());
         drop(a);
     }

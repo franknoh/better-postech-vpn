@@ -62,7 +62,10 @@ impl Drop for DnsProxy {
 }
 
 impl DnsProxy {
-    pub async fn start(config: ProxyConfig, learned: mpsc::Sender<Learned>) -> std::io::Result<DnsProxy> {
+    pub async fn start(
+        config: ProxyConfig,
+        learned: mpsc::Sender<Learned>,
+    ) -> std::io::Result<DnsProxy> {
         let udp = Arc::new(UdpSocket::bind(config.listen).await?);
         let local_addr = udp.local_addr()?;
         let tcp = TcpListener::bind(local_addr).await?;
@@ -73,7 +76,9 @@ impl DnsProxy {
         tasks.push(tokio::spawn(async move {
             let mut buf = vec![0u8; 4096];
             loop {
-                let Ok((n, peer)) = sock.recv_from(&mut buf).await else { continue };
+                let Ok((n, peer)) = sock.recv_from(&mut buf).await else {
+                    continue;
+                };
                 let query = buf[..n].to_vec();
                 let (cfg, tx, sock) = (cfg.clone(), tx.clone(), sock.clone());
                 tokio::spawn(async move {
@@ -87,7 +92,9 @@ impl DnsProxy {
         let (cfg, tx) = (config.clone(), learned);
         tasks.push(tokio::spawn(async move {
             loop {
-                let Ok((stream, _)) = tcp.accept().await else { continue };
+                let Ok((stream, _)) = tcp.accept().await else {
+                    continue;
+                };
                 let (cfg, tx) = (cfg.clone(), tx.clone());
                 tokio::spawn(async move {
                     let _ = serve_tcp(stream, cfg, tx).await;
@@ -95,7 +102,11 @@ impl DnsProxy {
             }
         }));
 
-        Ok(DnsProxy { config, local_addr, tasks })
+        Ok(DnsProxy {
+            config,
+            local_addr,
+            tasks,
+        })
     }
 
     pub fn update(&self, f: impl FnOnce(&mut ProxyConfig)) {
@@ -103,7 +114,11 @@ impl DnsProxy {
     }
 }
 
-async fn serve_tcp(mut stream: TcpStream, cfg: Arc<RwLock<ProxyConfig>>, tx: mpsc::Sender<Learned>) -> std::io::Result<()> {
+async fn serve_tcp(
+    mut stream: TcpStream,
+    cfg: Arc<RwLock<ProxyConfig>>,
+    tx: mpsc::Sender<Learned>,
+) -> std::io::Result<()> {
     loop {
         let len = match tokio::time::timeout(Duration::from_secs(10), stream.read_u16()).await {
             Ok(Ok(l)) => l as usize,
@@ -139,7 +154,11 @@ fn error_response(query: &[u8], rcode: u8) -> Option<Vec<u8>> {
     Some(r)
 }
 
-pub(crate) async fn handle_query(query: &[u8], cfg: &RwLock<ProxyConfig>, learned: &mpsc::Sender<Learned>) -> Option<Vec<u8>> {
+pub(crate) async fn handle_query(
+    query: &[u8],
+    cfg: &RwLock<ProxyConfig>,
+    learned: &mpsc::Sender<Learned>,
+) -> Option<Vec<u8>> {
     let msg = Message::from_vec(query).ok()?;
     let q = msg.queries.first()?;
     let raw_name = q.name().to_ascii();
@@ -149,30 +168,38 @@ pub(crate) async fn handle_query(query: &[u8], cfg: &RwLock<ProxyConfig>, learne
     }
     let (matched, vpn_dns, upstream, listen) = {
         let c = cfg.read().expect("lock");
-        (c.policy.match_domain(&name), c.vpn_dns.clone(), c.upstream.clone(), c.listen)
+        (
+            c.policy.match_domain(&name),
+            c.vpn_dns.clone(),
+            c.upstream.clone(),
+            c.listen,
+        )
     };
     let via_vpn = matches!(&matched, Some(m) if m.action == RuleAction::Vpn);
-    let servers: Vec<SocketAddr> = if via_vpn { vpn_dns } else { upstream }.into_iter().filter(|s| *s != listen).collect();
+    let servers: Vec<SocketAddr> = if via_vpn { vpn_dns } else { upstream }
+        .into_iter()
+        .filter(|s| *s != listen)
+        .collect();
     let Some(resp) = forward(query, &servers).await else {
         return error_response(query, 2);
     };
-    if let Some(m) = matched {
-        if let Ok(answer) = Message::from_vec(&resp) {
-            let addrs = resolve_chain(&name, &records(&answer));
-            if !addrs.is_empty() {
-                let (ack_tx, ack_rx) = oneshot::channel();
-                let sent = learned
-                    .send(Learned {
-                        name: name.clone(),
-                        rule_id: m.rule_id,
-                        action: m.action,
-                        addrs,
-                        ack: ack_tx,
-                    })
-                    .await;
-                if sent.is_ok() {
-                    let _ = tokio::time::timeout(LEARN_TIMEOUT, ack_rx).await;
-                }
+    if let Some(m) = matched
+        && let Ok(answer) = Message::from_vec(&resp)
+    {
+        let addrs = resolve_chain(&name, &records(&answer));
+        if !addrs.is_empty() {
+            let (ack_tx, ack_rx) = oneshot::channel();
+            let sent = learned
+                .send(Learned {
+                    name: name.clone(),
+                    rule_id: m.rule_id,
+                    action: m.action,
+                    addrs,
+                    ack: ack_tx,
+                })
+                .await;
+            if sent.is_ok() {
+                let _ = tokio::time::timeout(LEARN_TIMEOUT, ack_rx).await;
             }
         }
     }
@@ -204,10 +231,8 @@ pub async fn forward(query: &[u8], servers: &[SocketAddr]) -> Option<Vec<u8>> {
     for server in servers {
         if let Some(resp) = forward_udp(query, *server).await {
             let truncated = resp.len() > 2 && resp[2] & 0x02 != 0;
-            if truncated {
-                if let Some(full) = forward_tcp(query, *server).await {
-                    return Some(full);
-                }
+            if truncated && let Some(full) = forward_tcp(query, *server).await {
+                return Some(full);
             }
             return Some(resp);
         }
@@ -216,7 +241,11 @@ pub async fn forward(query: &[u8], servers: &[SocketAddr]) -> Option<Vec<u8>> {
 }
 
 async fn forward_udp(query: &[u8], server: SocketAddr) -> Option<Vec<u8>> {
-    let bind: SocketAddr = if server.is_ipv4() { (Ipv4Addr::UNSPECIFIED, 0).into() } else { (Ipv6Addr::UNSPECIFIED, 0).into() };
+    let bind: SocketAddr = if server.is_ipv4() {
+        (Ipv4Addr::UNSPECIFIED, 0).into()
+    } else {
+        (Ipv6Addr::UNSPECIFIED, 0).into()
+    };
     let sock = UdpSocket::bind(bind).await.ok()?;
     sock.connect(server).await.ok()?;
     sock.send(query).await.ok()?;
@@ -224,7 +253,10 @@ async fn forward_udp(query: &[u8], server: SocketAddr) -> Option<Vec<u8>> {
     let deadline = Instant::now() + UDP_TIMEOUT;
     loop {
         let remaining = deadline.checked_duration_since(Instant::now())?;
-        let n = tokio::time::timeout(remaining, sock.recv(&mut buf)).await.ok()?.ok()?;
+        let n = tokio::time::timeout(remaining, sock.recv(&mut buf))
+            .await
+            .ok()?
+            .ok()?;
         // Accept only a reply with the same transaction id.
         if n >= 12 && buf[..2] == query[..2] {
             buf.truncate(n);
@@ -234,12 +266,21 @@ async fn forward_udp(query: &[u8], server: SocketAddr) -> Option<Vec<u8>> {
 }
 
 async fn forward_tcp(query: &[u8], server: SocketAddr) -> Option<Vec<u8>> {
-    let mut s = tokio::time::timeout(UDP_TIMEOUT, TcpStream::connect(server)).await.ok()?.ok()?;
+    let mut s = tokio::time::timeout(UDP_TIMEOUT, TcpStream::connect(server))
+        .await
+        .ok()?
+        .ok()?;
     s.write_u16(query.len() as u16).await.ok()?;
     s.write_all(query).await.ok()?;
-    let len = tokio::time::timeout(UDP_TIMEOUT, s.read_u16()).await.ok()?.ok()? as usize;
+    let len = tokio::time::timeout(UDP_TIMEOUT, s.read_u16())
+        .await
+        .ok()?
+        .ok()? as usize;
     let mut buf = vec![0u8; len];
-    tokio::time::timeout(UDP_TIMEOUT, s.read_exact(&mut buf)).await.ok()?.ok()?;
+    tokio::time::timeout(UDP_TIMEOUT, s.read_exact(&mut buf))
+        .await
+        .ok()?
+        .ok()?;
     Some(buf)
 }
 
@@ -258,11 +299,13 @@ pub fn build_query(name: &str, rtype: RecordType) -> Option<Vec<u8>> {
 pub async fn resolve(name: &str, servers: &[SocketAddr]) -> Vec<(IpAddr, u32)> {
     let mut out = Vec::new();
     for rtype in [RecordType::A, RecordType::AAAA] {
-        let Some(q) = build_query(name, rtype) else { continue };
-        if let Some(resp) = forward(&q, servers).await {
-            if let Ok(m) = Message::from_vec(&resp) {
-                out.extend(resolve_chain(name, &records(&m)));
-            }
+        let Some(q) = build_query(name, rtype) else {
+            continue;
+        };
+        if let Some(resp) = forward(&q, servers).await
+            && let Ok(m) = Message::from_vec(&resp)
+        {
+            out.extend(resolve_chain(name, &records(&m)));
         }
     }
     out
@@ -281,8 +324,8 @@ pub async fn probe_latency(server: SocketAddr) -> Option<u32> {
 mod tests {
     use super::*;
     use hickory_proto::op::{MessageType, ResponseCode};
-    use hickory_proto::rr::rdata::{A, CNAME};
     use hickory_proto::rr::Record;
+    use hickory_proto::rr::rdata::{A, CNAME};
     use pvpn_core::config::Config;
 
     /// A tiny authoritative-ish server answering from a fixed table.
@@ -298,7 +341,10 @@ mod tests {
                 let mut r = Message::response(q.metadata.id, q.metadata.op_code);
                 r.metadata.message_type = MessageType::Response;
                 r.add_queries(q.queries.clone());
-                match answers.iter().find(|(n, _)| qname.trim_end_matches('.').eq_ignore_ascii_case(n)) {
+                match answers
+                    .iter()
+                    .find(|(n, _)| qname.trim_end_matches('.').eq_ignore_ascii_case(n))
+                {
                     Some((_, recs)) if q.queries[0].query_type() == RecordType::A => {
                         r.add_answers(recs.clone());
                     }
@@ -314,18 +360,44 @@ mod tests {
     }
 
     fn a(name: &str, ttl: u32, ip: [u8; 4]) -> Record {
-        Record::from_rdata(Name::from_ascii(name).unwrap(), ttl, RData::A(A::new(ip[0], ip[1], ip[2], ip[3])))
+        Record::from_rdata(
+            Name::from_ascii(name).unwrap(),
+            ttl,
+            RData::A(A::new(ip[0], ip[1], ip[2], ip[3])),
+        )
     }
     fn cname(name: &str, target: &str) -> Record {
-        Record::from_rdata(Name::from_ascii(name).unwrap(), 300, RData::CNAME(CNAME(Name::from_ascii(target).unwrap())))
+        Record::from_rdata(
+            Name::from_ascii(name).unwrap(),
+            300,
+            RData::CNAME(CNAME(Name::from_ascii(target).unwrap())),
+        )
     }
 
     #[tokio::test]
     async fn routes_by_rule_and_learns_addresses_before_answering() {
-        let vpn = fake_upstream(vec![("lib.postech.ac.kr", vec![cname("lib.postech.ac.kr.", "web.postech.ac.kr."), a("web.postech.ac.kr.", 60, [141, 223, 5, 5])])]).await;
-        let public = fake_upstream(vec![("example.postech.ac.kr", vec![a("example.postech.ac.kr.", 60, [203, 0, 113, 9])]), ("www.example.org", vec![a("www.example.org.", 60, [198, 51, 100, 1])])]).await;
+        let vpn = fake_upstream(vec![(
+            "lib.postech.ac.kr",
+            vec![
+                cname("lib.postech.ac.kr.", "web.postech.ac.kr."),
+                a("web.postech.ac.kr.", 60, [141, 223, 5, 5]),
+            ],
+        )])
+        .await;
+        let public = fake_upstream(vec![
+            (
+                "example.postech.ac.kr",
+                vec![a("example.postech.ac.kr.", 60, [203, 0, 113, 9])],
+            ),
+            (
+                "www.example.org",
+                vec![a("www.example.org.", 60, [198, 51, 100, 1])],
+            ),
+        ])
+        .await;
         let mut c = Config::default();
-        c.add_custom_rule("example.postech.ac.kr", RuleAction::Direct).unwrap();
+        c.add_custom_rule("example.postech.ac.kr", RuleAction::Direct)
+            .unwrap();
         let cfg = RwLock::new(ProxyConfig {
             policy: RoutingPolicy::from_config(&c),
             vpn_dns: vec![vpn],
@@ -349,7 +421,10 @@ mod tests {
         // Excluded name: forwarded to the system resolver.
         let q = build_query("example.postech.ac.kr", RecordType::A).unwrap();
         let r = Message::from_vec(&handle_query(&q, &cfg, &tx).await.unwrap()).unwrap();
-        assert_eq!(records(&r)[0].data, DnsData::Address("203.0.113.9".parse().unwrap()));
+        assert_eq!(
+            records(&r)[0].data,
+            DnsData::Address("203.0.113.9".parse().unwrap())
+        );
         // Unmatched name: system resolver, nothing learned.
         let q = build_query("www.example.org", RecordType::A).unwrap();
         assert!(handle_query(&q, &cfg, &tx).await.is_some());
@@ -361,7 +436,14 @@ mod tests {
         drop(tx);
         let got = learned.await.unwrap();
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0], ("lib.postech.ac.kr".into(), RuleAction::Vpn, vec![("141.223.5.5".parse().unwrap(), 60)]));
+        assert_eq!(
+            got[0],
+            (
+                "lib.postech.ac.kr".into(),
+                RuleAction::Vpn,
+                vec![("141.223.5.5".parse().unwrap(), 60)]
+            )
+        );
         assert_eq!(got[1].1, RuleAction::Direct);
     }
 
@@ -382,7 +464,11 @@ mod tests {
 
     #[tokio::test]
     async fn proxy_serves_udp_and_tcp() {
-        let up = fake_upstream(vec![("a.postech.ac.kr", vec![a("a.postech.ac.kr.", 30, [141, 223, 1, 1])])]).await;
+        let up = fake_upstream(vec![(
+            "a.postech.ac.kr",
+            vec![a("a.postech.ac.kr.", 30, [141, 223, 1, 1])],
+        )])
+        .await;
         let (tx, mut rx) = mpsc::channel::<Learned>(8);
         tokio::spawn(async move {
             while let Some(l) = rx.recv().await {
@@ -390,7 +476,12 @@ mod tests {
             }
         });
         let proxy = DnsProxy::start(
-            ProxyConfig { policy: RoutingPolicy::from_config(&Config::default()), vpn_dns: vec![up], upstream: vec![], listen: "127.0.0.1:0".parse().unwrap() },
+            ProxyConfig {
+                policy: RoutingPolicy::from_config(&Config::default()),
+                vpn_dns: vec![up],
+                upstream: vec![],
+                listen: "127.0.0.1:0".parse().unwrap(),
+            },
             tx,
         )
         .await

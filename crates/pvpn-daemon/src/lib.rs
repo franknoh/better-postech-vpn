@@ -38,7 +38,9 @@ fn random_token() -> String {
 
 /// The command line OpenConnect uses to invoke this executable's hook.
 pub fn hook_command() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "pvpn".into());
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "pvpn".into());
     if cfg!(windows) {
         format!("\"{exe}\" hook")
     } else {
@@ -56,7 +58,9 @@ pub async fn recover<B: NetBackend>(backend: &B) {
         if let Some(dns) = &state.dns {
             let _ = backend.restore_dns(dns).await;
         }
-        backend.cleanup_stale(state.interface.as_deref(), &state.routes, &state.blocked).await;
+        backend
+            .cleanup_stale(state.interface.as_deref(), &state.routes, &state.blocked)
+            .await;
         RecoveryState::clear();
     } else {
         // Routes tagged by this service are removed even without a state file.
@@ -67,11 +71,23 @@ pub async fn recover<B: NetBackend>(backend: &B) {
 /// Runs the service until interrupted.
 pub async fn run(opts: ServiceOptions) -> anyhow::Result<()> {
     if opts.dry_run {
-        return run_with(Arc::new(net::fake::FakeBackend::default()), opts).await;
+        // Dry run: no system changes, but real DNS so `explain` is useful.
+        let mut fake = net::fake::FakeBackend::default();
+        #[cfg(unix)]
+        if let Ok(text) = std::fs::read_to_string("/etc/resolv.conf") {
+            let servers: Vec<_> = net::parse_resolv_conf(&text)
+                .into_iter()
+                .map(|ip| std::net::SocketAddr::new(ip, 53))
+                .collect();
+            if !servers.is_empty() {
+                fake.underlying.dns_servers = servers;
+            }
+        }
+        return run_with(Arc::new(fake), opts).await;
     }
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
-        run_with(Arc::new(net::SystemBackend::default()), opts).await
+        run_with(Arc::new(net::SystemBackend), opts).await
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
@@ -80,7 +96,10 @@ pub async fn run(opts: ServiceOptions) -> anyhow::Result<()> {
 }
 
 pub async fn run_with<B: NetBackend>(backend: Arc<B>, opts: ServiceOptions) -> anyhow::Result<()> {
-    let endpoint = opts.endpoint.clone().unwrap_or_else(pvpn_core::paths::service_endpoint);
+    let endpoint = opts
+        .endpoint
+        .clone()
+        .unwrap_or_else(pvpn_core::paths::service_endpoint);
     recover(backend.as_ref()).await;
     let settings = EngineSettings {
         openconnect: opts.openconnect.clone(),
@@ -90,7 +109,9 @@ pub async fn run_with<B: NetBackend>(backend: Arc<B>, opts: ServiceOptions) -> a
         interface: backend.requested_interface(),
     };
     let (tx, status, ctl_task) = Controller::spawn(backend.clone(), settings);
-    let access = server::AccessPolicy { allowed_uids: opts.allowed_uids.clone() };
+    let access = server::AccessPolicy {
+        allowed_uids: opts.allowed_uids.clone(),
+    };
     let listen_task = {
         let (tx, status, endpoint) = (tx.clone(), status.clone(), endpoint.clone());
         tokio::spawn(async move { server::listen(&endpoint, access, tx, status).await })

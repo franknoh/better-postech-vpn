@@ -16,15 +16,31 @@ use pvpn_core::state::ServerPolicy;
 pub const TOKEN_ENV: &str = "PVPN_HOOK_TOKEN";
 pub const SOCKET_ENV: &str = "PVPN_SOCKET";
 
-const ALLOWED_PREFIXES: &[&str] = &["INTERNAL_IP4_", "INTERNAL_IP6_", "CISCO_SPLIT_", "CISCO_IPV6_SPLIT_"];
+const ALLOWED_PREFIXES: &[&str] = &[
+    "INTERNAL_IP4_",
+    "INTERNAL_IP6_",
+    "CISCO_SPLIT_",
+    "CISCO_IPV6_SPLIT_",
+];
 const ALLOWED_NAMES: &[&str] = &[
-    "reason", "TUNDEV", "TUNIDX", "VPNGATEWAY", "VPNPID", "CISCO_DEF_DOMAIN", "CISCO_BANNER", "CISCO_SPLIT_DNS", "IDLE_TIMEOUT", "LOG_LEVEL",
+    "reason",
+    "TUNDEV",
+    "TUNIDX",
+    "VPNGATEWAY",
+    "VPNPID",
+    "CISCO_DEF_DOMAIN",
+    "CISCO_BANNER",
+    "CISCO_SPLIT_DNS",
+    "IDLE_TIMEOUT",
+    "LOG_LEVEL",
 ];
 
 /// Selects the vpnc-script variables from an environment.
 pub fn filter_env(vars: impl IntoIterator<Item = (String, String)>) -> BTreeMap<String, String> {
     vars.into_iter()
-        .filter(|(k, _)| ALLOWED_NAMES.contains(&k.as_str()) || ALLOWED_PREFIXES.iter().any(|p| k.starts_with(p)))
+        .filter(|(k, _)| {
+            ALLOWED_NAMES.contains(&k.as_str()) || ALLOWED_PREFIXES.iter().any(|p| k.starts_with(p))
+        })
         .collect()
 }
 
@@ -34,7 +50,8 @@ pub async fn hook_main() -> i32 {
         eprintln!("pvpn hook: must be started by the Better POSTECH VPN service");
         return 2;
     };
-    let endpoint = std::env::var(SOCKET_ENV).unwrap_or_else(|_| pvpn_core::paths::service_endpoint());
+    let endpoint =
+        std::env::var(SOCKET_ENV).unwrap_or_else(|_| pvpn_core::paths::service_endpoint());
     let env = filter_env(std::env::vars());
     let reason = env.get("reason").cloned().unwrap_or_default();
     let mut conn = match pvpn_core::transport::connect(&endpoint).await {
@@ -85,8 +102,14 @@ pub struct TunnelConfig {
 }
 
 fn split_list(v: Option<&String>, seps: &[char]) -> Vec<String> {
-    v.map(|s| s.split(|c| seps.contains(&c)).map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect())
-        .unwrap_or_default()
+    v.map(|s| {
+        s.split(|c| seps.contains(&c))
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn split_routes(env: &BTreeMap<String, String>, prefix: &str) -> Vec<IpNet> {
@@ -94,7 +117,9 @@ fn split_routes(env: &BTreeMap<String, String>, prefix: &str) -> Vec<IpNet> {
     (0..count.min(4096))
         .filter_map(|i| {
             let addr = env.get(&format!("{prefix}_{i}_ADDR"))?;
-            let len = env.get(&format!("{prefix}_{i}_MASKLEN")).and_then(|v| v.parse::<u8>().ok());
+            let len = env
+                .get(&format!("{prefix}_{i}_MASKLEN"))
+                .and_then(|v| v.parse::<u8>().ok());
             let ip: IpAddr = addr.parse().ok()?;
             let len = len.or_else(|| {
                 let mask: Ipv4Addr = env.get(&format!("{prefix}_{i}_MASK"))?.parse().ok()?;
@@ -113,9 +138,14 @@ impl TunnelConfig {
             .filter_map(|s| s.parse().ok())
             .collect();
         dns.dedup();
-        let ip6 = env.get("INTERNAL_IP6_NETMASK").and_then(|n| n.parse::<Ipv6Net>().ok()).or_else(|| {
-            env.get("INTERNAL_IP6_ADDRESS").and_then(|a| a.parse().ok()).map(|a| Ipv6Net::new(a, 128).expect("valid"))
-        });
+        let ip6 = env
+            .get("INTERNAL_IP6_NETMASK")
+            .and_then(|n| n.parse::<Ipv6Net>().ok())
+            .or_else(|| {
+                env.get("INTERNAL_IP6_ADDRESS")
+                    .and_then(|a| a.parse().ok())
+                    .map(|a| Ipv6Net::new(a, 128).expect("valid"))
+            });
         let mut includes = split_routes(env, "CISCO_SPLIT_INC");
         includes.extend(split_routes(env, "CISCO_IPV6_SPLIT_INC"));
         let mut excludes = split_routes(env, "CISCO_SPLIT_EXC");
@@ -158,7 +188,14 @@ impl TunnelConfig {
 }
 
 fn pvpn_core_clean(s: &str) -> Option<String> {
-    let t: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(500).collect();
+    let t: String = s
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(500)
+        .collect();
     (!t.is_empty()).then_some(t)
 }
 
@@ -167,7 +204,10 @@ mod tests {
     use super::*;
 
     fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
@@ -179,7 +219,10 @@ mod tests {
             ("HOME".into(), "/root".into()),
             ("PVPN_HOOK_TOKEN".into(), "secret".into()),
         ]);
-        assert_eq!(f.keys().cloned().collect::<Vec<_>>(), vec!["CISCO_SPLIT_INC", "TUNDEV", "reason"]);
+        assert_eq!(
+            f.keys().cloned().collect::<Vec<_>>(),
+            vec!["CISCO_SPLIT_INC", "TUNDEV", "reason"]
+        );
     }
 
     #[test]
@@ -207,8 +250,17 @@ mod tests {
         assert_eq!(c.ip4, Some("10.10.1.23".parse().unwrap()));
         assert_eq!(c.mtu, Some(1300));
         assert_eq!(c.dns.len(), 2);
-        assert_eq!(c.includes, vec!["141.223.0.0/16".parse::<IpNet>().unwrap(), "10.0.0.0/8".parse().unwrap()]);
-        assert_eq!(c.excludes, vec!["141.223.99.0/24".parse::<IpNet>().unwrap()]);
+        assert_eq!(
+            c.includes,
+            vec![
+                "141.223.0.0/16".parse::<IpNet>().unwrap(),
+                "10.0.0.0/8".parse().unwrap()
+            ]
+        );
+        assert_eq!(
+            c.excludes,
+            vec!["141.223.99.0/24".parse::<IpNet>().unwrap()]
+        );
         let p = c.server_policy();
         assert!(!p.full_tunnel_requested);
         assert_eq!(p.search_domains, vec!["postech.ac.kr"]);
@@ -216,7 +268,10 @@ mod tests {
 
     #[test]
     fn no_split_routes_means_full_tunnel_requested() {
-        let c = TunnelConfig::from_env(&env(&[("TUNDEV", "utun4"), ("INTERNAL_IP4_ADDRESS", "10.0.0.2")]));
+        let c = TunnelConfig::from_env(&env(&[
+            ("TUNDEV", "utun4"),
+            ("INTERNAL_IP4_ADDRESS", "10.0.0.2"),
+        ]));
         assert!(c.server_policy().full_tunnel_requested);
     }
 }

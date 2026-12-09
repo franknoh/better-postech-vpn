@@ -108,7 +108,14 @@ impl DynamicRoutes {
 
     /// Records the answer for `query` routed by `rule_id` with `action`.
     /// Returns true when the effective route set may have changed.
-    pub fn record(&mut self, query: &str, rule_id: &str, action: RuleAction, addrs: &[(IpAddr, u32)], now: Instant) -> bool {
+    pub fn record(
+        &mut self,
+        query: &str,
+        rule_id: &str,
+        action: RuleAction,
+        addrs: &[(IpAddr, u32)],
+        now: Instant,
+    ) -> bool {
         let Some(name) = normalize_query_name(query) else {
             return false;
         };
@@ -177,7 +184,11 @@ impl DynamicRoutes {
                 let has_direct = claims.values().any(|c| c.action == RuleAction::Direct);
                 LearnedAddress {
                     ip: *ip,
-                    action: if has_vpn { RuleAction::Vpn } else { RuleAction::Direct },
+                    action: if has_vpn {
+                        RuleAction::Vpn
+                    } else {
+                        RuleAction::Direct
+                    },
                     names: claims.keys().cloned().collect(),
                     conflict: has_vpn && has_direct,
                 }
@@ -192,9 +203,17 @@ impl DynamicRoutes {
             .claims
             .iter()
             .filter_map(|(ip, claims)| {
-                let vpn: Vec<String> = claims.iter().filter(|(_, c)| c.action == RuleAction::Vpn).map(|(n, _)| n.clone()).collect();
-                let direct: Vec<String> = claims.iter().filter(|(_, c)| c.action == RuleAction::Direct).map(|(n, _)| n.clone()).collect();
-                (!vpn.is_empty() && !direct.is_empty()).then(|| AddressConflict {
+                let vpn: Vec<String> = claims
+                    .iter()
+                    .filter(|(_, c)| c.action == RuleAction::Vpn)
+                    .map(|(n, _)| n.clone())
+                    .collect();
+                let direct: Vec<String> = claims
+                    .iter()
+                    .filter(|(_, c)| c.action == RuleAction::Direct)
+                    .map(|(n, _)| n.clone())
+                    .collect();
+                (!vpn.is_empty() && !direct.is_empty()).then_some(AddressConflict {
                     ip: *ip,
                     vpn_names: vpn,
                     direct_names: direct,
@@ -220,7 +239,11 @@ mod tests {
     use super::*;
 
     fn rec(name: &str, ttl: u32, data: DnsData) -> DnsRecord {
-        DnsRecord { name: name.into(), ttl, data }
+        DnsRecord {
+            name: name.into(),
+            ttl,
+            data,
+        }
     }
     fn a(s: &str) -> DnsData {
         DnsData::Address(s.parse().unwrap())
@@ -229,19 +252,32 @@ mod tests {
     #[test]
     fn follows_cname_chains_with_min_ttl() {
         let answers = vec![
-            rec("www.example.com.", 300, DnsData::Cname("edge.cdn.net.".into())),
+            rec(
+                "www.example.com.",
+                300,
+                DnsData::Cname("edge.cdn.net.".into()),
+            ),
             rec("edge.cdn.net.", 60, DnsData::Cname("e1.cdn.net".into())),
             rec("e1.cdn.net.", 20, a("203.0.113.5")),
             rec("e1.cdn.net.", 20, a("2001:db8::5")),
             rec("unrelated.net.", 5, a("198.51.100.1")),
         ];
         let got = resolve_chain("WWW.example.com", &answers);
-        assert_eq!(got, vec![("203.0.113.5".parse().unwrap(), 20), ("2001:db8::5".parse().unwrap(), 20)]);
+        assert_eq!(
+            got,
+            vec![
+                ("203.0.113.5".parse().unwrap(), 20),
+                ("2001:db8::5".parse().unwrap(), 20)
+            ]
+        );
     }
 
     #[test]
     fn cname_loops_terminate() {
-        let answers = vec![rec("a.test.", 60, DnsData::Cname("b.test.".into())), rec("b.test.", 60, DnsData::Cname("a.test.".into()))];
+        let answers = vec![
+            rec("a.test.", 60, DnsData::Cname("b.test.".into())),
+            rec("b.test.", 60, DnsData::Cname("a.test.".into())),
+        ];
         assert!(resolve_chain("a.test", &answers).is_empty());
     }
 
@@ -250,9 +286,21 @@ mod tests {
         let mut d = DynamicRoutes::new();
         let now = Instant::now();
         let ip: IpAddr = "141.223.5.5".parse().unwrap();
-        assert!(d.record("example.postech.ac.kr", "ext", RuleAction::Direct, &[(ip, 60)], now));
+        assert!(d.record(
+            "example.postech.ac.kr",
+            "ext",
+            RuleAction::Direct,
+            &[(ip, 60)],
+            now
+        ));
         assert_eq!(d.effective()[0].action, RuleAction::Direct);
-        assert!(d.record("www.postech.ac.kr", "postech-domain", RuleAction::Vpn, &[(ip, 60)], now));
+        assert!(d.record(
+            "www.postech.ac.kr",
+            "postech-domain",
+            RuleAction::Vpn,
+            &[(ip, 60)],
+            now
+        ));
         let eff = d.effective();
         assert_eq!(eff[0].action, RuleAction::Vpn);
         assert!(eff[0].conflict);
@@ -263,7 +311,13 @@ mod tests {
     fn claims_expire_after_ttl_plus_grace() {
         let mut d = DynamicRoutes::new();
         let now = Instant::now();
-        d.record("a.example.com", "r", RuleAction::Vpn, &[("203.0.113.1".parse().unwrap(), 1)], now);
+        d.record(
+            "a.example.com",
+            "r",
+            RuleAction::Vpn,
+            &[("203.0.113.1".parse().unwrap(), 1)],
+            now,
+        );
         assert!(!d.expire(now + MIN_TTL));
         assert_eq!(d.len(), 1);
         assert!(d.expire(now + MIN_TTL + GRACE + Duration::from_secs(1)));
@@ -276,7 +330,13 @@ mod tests {
         let now = Instant::now();
         let ip = ("203.0.113.1".parse().unwrap(), 60);
         d.record("a.example.com", "r", RuleAction::Vpn, &[ip], now);
-        assert!(!d.record("a.example.com", "r", RuleAction::Vpn, &[ip], now + Duration::from_secs(300)));
+        assert!(!d.record(
+            "a.example.com",
+            "r",
+            RuleAction::Vpn,
+            &[ip],
+            now + Duration::from_secs(300)
+        ));
         d.expire(now + Duration::from_secs(60) + GRACE + Duration::from_secs(1));
         assert_eq!(d.len(), 1);
     }
@@ -285,7 +345,13 @@ mod tests {
     fn retain_rules_drops_removed_rules() {
         let mut d = DynamicRoutes::new();
         let now = Instant::now();
-        d.record("a.example.com", "gone", RuleAction::Vpn, &[("203.0.113.1".parse().unwrap(), 60)], now);
+        d.record(
+            "a.example.com",
+            "gone",
+            RuleAction::Vpn,
+            &[("203.0.113.1".parse().unwrap(), 60)],
+            now,
+        );
         assert!(d.retain_rules(|id, _| id != "gone"));
         assert!(d.is_empty());
     }

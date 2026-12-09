@@ -84,7 +84,10 @@ pub fn subtract(a: IpNet, b: &IpNet) -> Vec<IpNet> {
 pub fn subtract_all(includes: &[IpNet], excludes: &[IpNet]) -> Vec<IpNet> {
     let mut current = IpNet::aggregate(&includes.to_vec());
     for ex in excludes {
-        current = current.into_iter().flat_map(|inc| subtract(inc, ex)).collect();
+        current = current
+            .into_iter()
+            .flat_map(|inc| subtract(inc, ex))
+            .collect();
     }
     IpNet::aggregate(&current)
 }
@@ -102,7 +105,13 @@ pub fn plan_routes(policy: &RoutingPolicy, input: &PlanInput) -> RoutePlan {
             ];
             let mut excl = always_direct.clone();
             // Keep the local network reachable; system DNS goes through the VPN in full mode.
-            excl.extend(input.protected.iter().filter(|n| n.prefix_len() < n.max_prefix_len()).copied());
+            excl.extend(
+                input
+                    .protected
+                    .iter()
+                    .filter(|n| n.prefix_len() < n.max_prefix_len())
+                    .copied(),
+            );
             subtract_all(&all, &excl)
         }
         RoutingMode::Split => {
@@ -138,7 +147,11 @@ pub fn plan_routes(policy: &RoutingPolicy, input: &PlanInput) -> RoutePlan {
 
     let mut plan = RoutePlan::default();
     for net in desired {
-        let available = if is_v4(&net) { input.tunnel_v4 } else { input.tunnel_v6 };
+        let available = if is_v4(&net) {
+            input.tunnel_v4
+        } else {
+            input.tunnel_v6
+        };
         if available {
             plan.tunnel.push(net);
         } else if policy.mode == RoutingMode::Full {
@@ -177,7 +190,10 @@ mod tests {
 
     #[test]
     fn subtract_splits_prefixes() {
-        assert_eq!(subtract(n("10.0.0.0/8"), &n("192.168.0.0/16")), vec![n("10.0.0.0/8")]);
+        assert_eq!(
+            subtract(n("10.0.0.0/8"), &n("192.168.0.0/16")),
+            vec![n("10.0.0.0/8")]
+        );
         assert!(subtract(n("10.1.0.0/16"), &n("10.0.0.0/8")).is_empty());
         let parts = subtract(n("10.0.0.0/30"), &n("10.0.0.1/32"));
         assert_eq!(parts, vec![n("10.0.0.0/32"), n("10.0.0.2/31")]);
@@ -192,7 +208,10 @@ mod tests {
         let policy = RoutingPolicy::from_config(&Config::default());
         let plan = plan_routes(&policy, &input());
         assert!(plan.routes_through_tunnel(ip("141.223.1.1")));
-        assert!(!plan.routes_through_tunnel(ip(SERVER)), "transport must never enter the tunnel");
+        assert!(
+            !plan.routes_through_tunnel(ip(SERVER)),
+            "transport must never enter the tunnel"
+        );
         assert!(!plan.routes_through_tunnel(ip("8.8.8.8")));
         assert_eq!(plan.tunnel.len(), 16, "a /16 minus one host is 16 prefixes");
     }
@@ -200,7 +219,8 @@ mod tests {
     #[test]
     fn exclusions_are_subtracted_even_when_broader() {
         let mut cfg = Config::default();
-        cfg.add_custom_rule("141.0.0.0/8", RuleAction::Direct).unwrap();
+        cfg.add_custom_rule("141.0.0.0/8", RuleAction::Direct)
+            .unwrap();
         let plan = plan_routes(&RoutingPolicy::from_config(&cfg), &input());
         assert!(plan.tunnel.is_empty());
     }
@@ -210,8 +230,18 @@ mod tests {
         let policy = RoutingPolicy::from_config(&Config::default());
         let mut inp = input();
         inp.learned = vec![
-            LearnedAddress { ip: ip("203.0.113.7"), action: RuleAction::Vpn, names: vec!["a.example.com".into()], conflict: false },
-            LearnedAddress { ip: ip("141.223.5.5"), action: RuleAction::Direct, names: vec!["example.postech.ac.kr".into()], conflict: false },
+            LearnedAddress {
+                ip: ip("203.0.113.7"),
+                action: RuleAction::Vpn,
+                names: vec!["a.example.com".into()],
+                conflict: false,
+            },
+            LearnedAddress {
+                ip: ip("141.223.5.5"),
+                action: RuleAction::Direct,
+                names: vec!["example.postech.ac.kr".into()],
+                conflict: false,
+            },
         ];
         let plan = plan_routes(&policy, &inp);
         assert!(plan.routes_through_tunnel(ip("203.0.113.7")));
@@ -222,20 +252,28 @@ mod tests {
     #[test]
     fn vpn_dns_and_protected_networks() {
         let mut cfg = Config::default();
-        cfg.add_custom_rule("141.223.1.0/24", RuleAction::Direct).unwrap();
+        cfg.add_custom_rule("141.223.1.0/24", RuleAction::Direct)
+            .unwrap();
         let mut inp = input();
         inp.vpn_dns = vec![ip("141.223.1.2")];
         inp.protected = vec![n("141.223.200.0/24"), n("192.168.0.0/24")];
         let plan = plan_routes(&RoutingPolicy::from_config(&cfg), &inp);
-        assert!(plan.routes_through_tunnel(ip("141.223.1.2")), "VPN DNS stays reachable");
+        assert!(
+            plan.routes_through_tunnel(ip("141.223.1.2")),
+            "VPN DNS stays reachable"
+        );
         assert!(!plan.routes_through_tunnel(ip("141.223.1.3")));
-        assert!(!plan.routes_through_tunnel(ip("141.223.200.9")), "local networks stay local");
+        assert!(
+            !plan.routes_through_tunnel(ip("141.223.200.9")),
+            "local networks stay local"
+        );
     }
 
     #[test]
     fn ipv6_rules_without_tunnel_ipv6_are_unrealizable() {
         let mut cfg = Config::default();
-        cfg.add_custom_rule("2001:db8::/32", RuleAction::Vpn).unwrap();
+        cfg.add_custom_rule("2001:db8::/32", RuleAction::Vpn)
+            .unwrap();
         let plan = plan_routes(&RoutingPolicy::from_config(&cfg), &input());
         assert_eq!(plan.unrealizable, vec![n("2001:db8::/32")]);
         let mut inp = input();
@@ -252,7 +290,10 @@ mod tests {
         let mut inp = input();
         inp.protected = vec![n("192.168.1.0/24"), n("192.168.1.1/32")];
         let plan = plan_routes(&RoutingPolicy::from_config(&cfg), &inp);
-        assert!(plan.routes_through_tunnel(ip("8.8.8.8")), "rules are not applied in full mode");
+        assert!(
+            plan.routes_through_tunnel(ip("8.8.8.8")),
+            "rules are not applied in full mode"
+        );
         assert!(plan.routes_through_tunnel(ip("1.1.1.1")));
         assert!(!plan.routes_through_tunnel(ip(SERVER)));
         assert!(!plan.routes_through_tunnel(ip("192.168.1.20")));

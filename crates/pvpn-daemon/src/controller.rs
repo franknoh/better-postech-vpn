@@ -9,7 +9,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ipnet::IpNet;
 use pvpn_core::config::RoutingMode;
 use pvpn_core::dynamic::DynamicRoutes;
-use pvpn_core::ipc::{AddressExplanation, ConnectRequest, DiagnosticsReport, Explanation, HookEvent, Secret};
+use pvpn_core::ipc::{
+    AddressExplanation, ConnectRequest, DiagnosticsReport, Explanation, HookEvent, Secret,
+};
 use pvpn_core::plan::{PlanInput, RoutePlan, plan_routes};
 use pvpn_core::policy::{Decision, DecisionReason, RoutingPolicy, RoutingSpec};
 use pvpn_core::rules::{RuleAction, normalize_query_name};
@@ -31,7 +33,11 @@ pub enum Command {
     UpdateRouting(RoutingSpec, Reply<()>),
     Hook(HookEvent, Reply<()>),
     Learned(Learned),
-    EngineExited { generation: u64, success: bool, error: Option<AppError> },
+    EngineExited {
+        generation: u64,
+        success: bool,
+        error: Option<AppError>,
+    },
     EngineLog(String),
     Latency(Option<u32>),
     Tick,
@@ -82,7 +88,10 @@ pub struct Controller<B: NetBackend> {
 }
 
 fn now_unix() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn net_err(e: NetError) -> AppError {
@@ -93,12 +102,23 @@ fn net_err(e: NetError) -> AppError {
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 impl<B: NetBackend> Controller<B> {
     /// Creates the controller and returns the command sender and status receiver.
-    pub fn spawn(backend: Arc<B>, settings: EngineSettings) -> (mpsc::Sender<Command>, watch::Receiver<DaemonStatus>, tokio::task::JoinHandle<()>) {
+    pub fn spawn(
+        backend: Arc<B>,
+        settings: EngineSettings,
+    ) -> (
+        mpsc::Sender<Command>,
+        watch::Receiver<DaemonStatus>,
+        tokio::task::JoinHandle<()>,
+    ) {
         let (tx, rx) = mpsc::channel(256);
         let (status_tx, status_rx) = watch::channel(DaemonStatus::default());
         let (learned_tx, mut learned_rx) = mpsc::channel::<Learned>(256);
@@ -152,10 +172,11 @@ impl<B: NetBackend> Controller<B> {
     }
 
     async fn run(mut self, mut rx: mpsc::Receiver<Command>) {
-        self.openconnect_version = match crate::engine::find_openconnect(self.settings.openconnect.as_deref()) {
-            Some(p) => crate::engine::openconnect_version(&p).await,
-            None => None,
-        };
+        self.openconnect_version =
+            match crate::engine::find_openconnect(self.settings.openconnect.as_deref()) {
+                Some(p) => crate::engine::openconnect_version(&p).await,
+                None => None,
+            };
         self.publish();
         while let Some(cmd) = rx.recv().await {
             match cmd {
@@ -176,13 +197,23 @@ impl<B: NetBackend> Controller<B> {
                     let _ = reply.send(r);
                 }
                 Command::Learned(l) => {
-                    let changed = self.dynamic.record(&l.name, &l.rule_id, l.action, &l.addrs, Instant::now());
+                    let changed = self.dynamic.record(
+                        &l.name,
+                        &l.rule_id,
+                        l.action,
+                        &l.addrs,
+                        Instant::now(),
+                    );
                     if changed {
                         self.apply_plan().await;
                     }
                     let _ = l.ack.send(());
                 }
-                Command::EngineExited { generation, success, error } => self.engine_exited(generation, success, error).await,
+                Command::EngineExited {
+                    generation,
+                    success,
+                    error,
+                } => self.engine_exited(generation, success, error).await,
                 Command::EngineLog(line) => self.push_log(line),
                 Command::Latency(ms) => {
                     if self.status.state == ConnState::Connected {
@@ -264,11 +295,20 @@ impl<B: NetBackend> Controller<B> {
 
     async fn connect(&mut self, req: ConnectRequest) -> Result<(), AppError> {
         if self.session.is_some() && self.status.state.is_active() {
-            return Err(AppError::new(ErrorCode::Internal, "a connection is already active"));
+            return Err(AppError::new(
+                ErrorCode::Internal,
+                "a connection is already active",
+            ));
         }
-        self.policy = RoutingPolicy::from_spec(&req.routing).map_err(|e| AppError::new(ErrorCode::InvalidRule, e.to_string()))?;
-        if req.session_cookie.expose().trim().is_empty() || req.session_cookie.expose().contains('\n') {
-            return Err(AppError::new(ErrorCode::SessionExpired, "missing or malformed session"));
+        self.policy = RoutingPolicy::from_spec(&req.routing)
+            .map_err(|e| AppError::new(ErrorCode::InvalidRule, e.to_string()))?;
+        if req.session_cookie.expose().trim().is_empty()
+            || req.session_cookie.expose().contains('\n')
+        {
+            return Err(AppError::new(
+                ErrorCode::SessionExpired,
+                "missing or malformed session",
+            ));
         }
         self.teardown().await;
         self.status.last_error = None;
@@ -286,7 +326,8 @@ impl<B: NetBackend> Controller<B> {
     }
 
     async fn start_engine(&mut self) -> Result<(), AppError> {
-        let Some(path) = crate::engine::find_openconnect(self.settings.openconnect.as_deref()) else {
+        let Some(path) = crate::engine::find_openconnect(self.settings.openconnect.as_deref())
+        else {
             let err = AppError::new(ErrorCode::EngineMissing, "OpenConnect was not found");
             self.session = None;
             self.fail(err.clone());
@@ -296,7 +337,15 @@ impl<B: NetBackend> Controller<B> {
         let Some(session) = self.session.as_ref() else {
             return Ok(());
         };
-        match crate::engine::spawn(&self.settings, &path, &session.cookie, self.generation, self.tx.clone()).await {
+        match crate::engine::spawn(
+            &self.settings,
+            &path,
+            &session.cookie,
+            self.generation,
+            self.tx.clone(),
+        )
+        .await
+        {
             Ok(handle) => {
                 if let Some(pid) = handle.pid {
                     let mut rec = RecoveryState::load().unwrap_or_default();
@@ -363,7 +412,10 @@ impl<B: NetBackend> Controller<B> {
                 AppError::new(ErrorCode::TunnelFailed, "OpenConnect exited")
             }
         });
-        let retryable = matches!(err.code, ErrorCode::ServerUnavailable | ErrorCode::TunnelFailed | ErrorCode::NetworkUnavailable);
+        let retryable = matches!(
+            err.code,
+            ErrorCode::ServerUnavailable | ErrorCode::TunnelFailed | ErrorCode::NetworkUnavailable
+        );
         if s.auto_reconnect && retryable && s.retries < MAX_RETRIES {
             s.retries += 1;
             let delay = Duration::from_secs((2u64 << s.retries.min(5)).min(60));
@@ -378,7 +430,10 @@ impl<B: NetBackend> Controller<B> {
 
     async fn hook(&mut self, ev: HookEvent) -> Result<(), AppError> {
         if !constant_time_eq(ev.token.expose(), &self.settings.token) {
-            return Err(AppError::new(ErrorCode::PermissionDenied, "invalid hook token"));
+            return Err(AppError::new(
+                ErrorCode::PermissionDenied,
+                "invalid hook token",
+            ));
         }
         tracing::info!(reason = %ev.reason, "hook");
         match ev.reason.as_str() {
@@ -411,7 +466,12 @@ impl<B: NetBackend> Controller<B> {
                     if let Err(e) = self.backend.configure_interface(&cfg).await {
                         tracing::warn!("reconfigure after reconnect: {e}");
                     }
-                    if self.tunnel.as_ref().map(|t| t.tundev != cfg.tundev).unwrap_or(true) {
+                    if self
+                        .tunnel
+                        .as_ref()
+                        .map(|t| t.tundev != cfg.tundev)
+                        .unwrap_or(true)
+                    {
                         self.teardown().await;
                         self.bring_up(cfg).await?;
                     } else {
@@ -443,7 +503,10 @@ impl<B: NetBackend> Controller<B> {
     }
 
     async fn bring_up(&mut self, cfg: TunnelConfig) -> Result<(), AppError> {
-        self.backend.configure_interface(&cfg).await.map_err(net_err)?;
+        self.backend
+            .configure_interface(&cfg)
+            .await
+            .map_err(net_err)?;
         self.underlying = self.backend.underlying(Some(&cfg.tundev)).await;
         self.counters_base = self.backend.interface_counters(&cfg.tundev).await;
         let mut rec = RecoveryState::load().unwrap_or_default();
@@ -451,16 +514,20 @@ impl<B: NetBackend> Controller<B> {
         let _ = rec.save();
         self.tunnel = Some(cfg);
         self.configure_dns().await?;
-        self.apply_plan().await;
-        Ok(())
+        self.try_apply_plan().await
     }
 
     fn vpn_dns(&self) -> Vec<SocketAddr> {
-        self.tunnel.as_ref().map(|t| t.dns.iter().map(|ip| SocketAddr::new(*ip, 53)).collect()).unwrap_or_default()
+        self.tunnel
+            .as_ref()
+            .map(|t| t.dns.iter().map(|ip| SocketAddr::new(*ip, 53)).collect())
+            .unwrap_or_default()
     }
 
     async fn configure_dns(&mut self) -> Result<(), AppError> {
-        let Some(cfg) = self.tunnel.clone() else { return Ok(()) };
+        let Some(cfg) = self.tunnel.clone() else {
+            return Ok(());
+        };
         let setup = match self.policy.mode {
             RoutingMode::Full => {
                 self.proxy = None;
@@ -485,19 +552,32 @@ impl<B: NetBackend> Controller<B> {
                     Ok(p) => {
                         let addr = p.local_addr;
                         self.proxy = Some(p);
-                        Some(DnsSetup::Split { proxy: addr, domains })
+                        Some(DnsSetup::Split {
+                            proxy: addr,
+                            domains,
+                        })
                     }
                     Err(e) => {
                         // CIDR rules still work; domain rules cannot be applied.
-                        self.push_log(format!("DNS service unavailable on {}: {e}", self.backend.dns_listen_addr()));
-                        self.status.last_error = Some(AppError::new(ErrorCode::NetworkUnavailable, format!("local DNS service could not start: {e}")));
+                        self.push_log(format!(
+                            "DNS service unavailable on {}: {e}",
+                            self.backend.dns_listen_addr()
+                        ));
+                        self.status.last_error = Some(AppError::new(
+                            ErrorCode::NetworkUnavailable,
+                            format!("local DNS service could not start: {e}"),
+                        ));
                         None
                     }
                 }
             }
         };
         if let Some(setup) = setup {
-            let applied = self.backend.apply_dns(&cfg, &setup).await.map_err(net_err)?;
+            let applied = self
+                .backend
+                .apply_dns(&cfg, &setup)
+                .await
+                .map_err(net_err)?;
             let mut rec = RecoveryState::load().unwrap_or_default();
             rec.dns = Some(applied.clone());
             let _ = rec.save();
@@ -510,19 +590,26 @@ impl<B: NetBackend> Controller<B> {
 
     async fn restore_dns(&mut self) {
         self.proxy = None;
-        if let Some(applied) = self.dns_applied.take() {
-            if let Err(e) = self.backend.restore_dns(&applied).await {
-                tracing::warn!("restore DNS: {e}");
-            }
+        if let Some(applied) = self.dns_applied.take()
+            && let Err(e) = self.backend.restore_dns(&applied).await
+        {
+            tracing::warn!("restore DNS: {e}");
         }
         self.dns_mode = None;
     }
 
     fn compute_plan(&self) -> RoutePlan {
-        let Some(t) = self.tunnel.as_ref() else { return RoutePlan::default() };
+        let Some(t) = self.tunnel.as_ref() else {
+            return RoutePlan::default();
+        };
         let mut protected = self.underlying.local_networks.clone();
         if self.policy.mode == RoutingMode::Split {
-            protected.extend(self.underlying.dns_servers.iter().map(|s| IpNet::from(s.ip())));
+            protected.extend(
+                self.underlying
+                    .dns_servers
+                    .iter()
+                    .map(|s| IpNet::from(s.ip())),
+            );
         }
         let input = PlanInput {
             transport: t.gateway.into_iter().collect(),
@@ -539,7 +626,16 @@ impl<B: NetBackend> Controller<B> {
     /// Applies the current plan as a diff. New routes are added before old
     /// ones are removed so traffic never falls back to the wrong path.
     async fn apply_plan(&mut self) {
-        let Some(t) = self.tunnel.clone() else { return };
+        if let Err(e) = self.try_apply_plan().await {
+            self.push_log(format!("routing update failed: {}", e.detail));
+            self.status.last_error = Some(e);
+        }
+    }
+
+    async fn try_apply_plan(&mut self) -> Result<(), AppError> {
+        let Some(t) = self.tunnel.clone() else {
+            return Ok(());
+        };
         let plan = self.compute_plan();
         let want: BTreeSet<IpNet> = plan.tunnel.iter().copied().collect();
         let want_blocked: BTreeSet<IpNet> = plan.blocked.iter().copied().collect();
@@ -555,12 +651,11 @@ impl<B: NetBackend> Controller<B> {
         let _ = rec.save();
 
         if !add.is_empty() {
-            match self.backend.add_routes(&t, &add).await {
-                Ok(()) => self.installed.extend(add.iter().copied()),
-                Err(e) => self.push_log(format!("route add failed: {e}")),
-            }
+            self.backend.add_routes(&t, &add).await.map_err(net_err)?;
+            self.installed.extend(add.iter().copied());
         }
-        if !add_b.is_empty() && self.backend.add_blocked(&add_b).await.is_ok() {
+        if !add_b.is_empty() {
+            self.backend.add_blocked(&add_b).await.map_err(net_err)?;
             self.blocked.extend(add_b.iter().copied());
         }
         if !remove.is_empty() {
@@ -579,6 +674,7 @@ impl<B: NetBackend> Controller<B> {
         rec.blocked = self.blocked.iter().copied().collect();
         let _ = rec.save();
         self.plan = plan;
+        Ok(())
     }
 
     /// Undoes all network changes. Safe to call repeatedly.
@@ -601,12 +697,14 @@ impl<B: NetBackend> Controller<B> {
     }
 
     async fn update_routing(&mut self, spec: &RoutingSpec) -> Result<(), AppError> {
-        let policy = RoutingPolicy::from_spec(spec).map_err(|e| AppError::new(ErrorCode::InvalidRule, e.to_string()))?;
+        let policy = RoutingPolicy::from_spec(spec)
+            .map_err(|e| AppError::new(ErrorCode::InvalidRule, e.to_string()))?;
         let mode_changed = policy.mode != self.policy.mode;
         let domains_changed = policy.dns_domains() != self.policy.dns_domains();
         self.policy = policy;
         let p = self.policy.clone();
-        self.dynamic.retain_rules(|id, action| p.active_rules().any(|r| r.id == id && r.action == action));
+        self.dynamic
+            .retain_rules(|id, action| p.active_rules().any(|r| r.id == id && r.action == action));
         if self.tunnel.is_some() {
             if mode_changed || domains_changed {
                 // DNS scoping changes without reconnecting the tunnel.
@@ -622,7 +720,9 @@ impl<B: NetBackend> Controller<B> {
 
     async fn tick(&mut self) {
         // Scheduled reconnection.
-        let due = self.session.as_ref().is_some_and(|s| s.engine.is_none() && s.next_retry.is_some_and(|t| Instant::now() >= t));
+        let due = self.session.as_ref().is_some_and(|s| {
+            s.engine.is_none() && s.next_retry.is_some_and(|t| Instant::now() >= t)
+        });
         if due {
             self.set_state(ConnState::Reconnecting);
             let _ = self.start_engine().await;
@@ -669,11 +769,15 @@ impl<B: NetBackend> Controller<B> {
         let target = target.trim();
         let mut notes = Vec::new();
         let connected = self.status.state == ConnState::Connected && self.tunnel.is_some();
-        let (name, addrs): (Option<String>, Vec<IpAddr>) = if let Ok(ip) = target.parse::<IpAddr>() {
+        let (name, addrs): (Option<String>, Vec<IpAddr>) = if let Ok(ip) = target.parse::<IpAddr>()
+        {
             (None, vec![ip])
         } else {
-            let name = normalize_query_name(target).ok_or_else(|| AppError::new(ErrorCode::InvalidRule, "not a valid host name or address"))?;
-            let via_vpn = matches!(self.policy.match_domain(&name), Some(m) if m.action == RuleAction::Vpn) && connected;
+            let name = normalize_query_name(target).ok_or_else(|| {
+                AppError::new(ErrorCode::InvalidRule, "not a valid host name or address")
+            })?;
+            let via_vpn = matches!(self.policy.match_domain(&name), Some(m) if m.action == RuleAction::Vpn)
+                && connected;
             let servers = if via_vpn {
                 self.vpn_dns()
             } else if connected {
@@ -699,10 +803,22 @@ impl<B: NetBackend> Controller<B> {
         for ip in addrs {
             let mut intended = self.policy.decide(name.as_deref(), Some(ip));
             if Some(ip) == gateway {
-                intended = Decision { action: RuleAction::Direct, reason: DecisionReason::Transport };
+                intended = Decision {
+                    action: RuleAction::Direct,
+                    reason: DecisionReason::Transport,
+                };
             }
-            let effective = if connected && self.plan.routes_through_tunnel(ip) { RuleAction::Vpn } else { RuleAction::Direct };
-            let shared_with: Vec<(String, RuleAction)> = self.dynamic.names_for(ip).into_iter().filter(|(n, _)| Some(n) != name.as_ref()).collect();
+            let effective = if connected && self.plan.routes_through_tunnel(ip) {
+                RuleAction::Vpn
+            } else {
+                RuleAction::Direct
+            };
+            let shared_with: Vec<(String, RuleAction)> = self
+                .dynamic
+                .names_for(ip)
+                .into_iter()
+                .filter(|(n, _)| Some(n) != name.as_ref())
+                .collect();
             let mut note = None;
             if connected && intended.action != effective {
                 note = Some(if self.plan.unrealizable.iter().any(|n| n.contains(&ip)) {
@@ -728,7 +844,9 @@ impl<B: NetBackend> Controller<B> {
             out.push(AddressExplanation {
                 address: ip,
                 mismatch: connected && intended.action != effective,
-                interface: (effective == RuleAction::Vpn).then(|| self.tunnel.as_ref().map(|t| t.tundev.clone())).flatten(),
+                interface: (effective == RuleAction::Vpn)
+                    .then(|| self.tunnel.as_ref().map(|t| t.tundev.clone()))
+                    .flatten(),
                 intended,
                 effective,
                 note,
@@ -758,7 +876,15 @@ impl<B: NetBackend> Controller<B> {
                 .dynamic
                 .effective()
                 .iter()
-                .map(|l| format!("{} {} {}{}", l.ip, l.action, l.names.join(","), if l.conflict { " (conflict)" } else { "" }))
+                .map(|l| {
+                    format!(
+                        "{} {} {}{}",
+                        l.ip,
+                        l.action,
+                        l.names.join(","),
+                        if l.conflict { " (conflict)" } else { "" }
+                    )
+                })
                 .collect(),
             recent_log: self.log.iter().rev().take(80).rev().cloned().collect(),
         }

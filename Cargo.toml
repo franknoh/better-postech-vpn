@@ -4,6 +4,8 @@ members = [
   "crates/pvpn-core",
   "crates/pvpn-auth",
   "crates/pvpn-daemon",
+  "crates/pvpn-client",
+  "crates/pvpn-cli",
 ]
 
 [workspace.package]

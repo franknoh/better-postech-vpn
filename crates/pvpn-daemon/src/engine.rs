@@ -41,19 +41,30 @@ pub fn find_openconnect(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("PVPN_OPENCONNECT").map(PathBuf::from) {
         return p.is_file().then_some(p);
     }
-    let exe_name = if cfg!(windows) { "openconnect.exe" } else { "openconnect" };
+    let exe_name = if cfg!(windows) {
+        "openconnect.exe"
+    } else {
+        "openconnect"
+    };
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(exe_name));
-            candidates.push(dir.join("openconnect").join(exe_name));
-            candidates.push(dir.join("../Resources/openconnect").join(exe_name));
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join(exe_name));
+        candidates.push(dir.join("openconnect").join(exe_name));
+        candidates.push(dir.join("../Resources/openconnect").join(exe_name));
     }
     if let Some(path) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&path).map(|d| d.join(exe_name)));
     }
-    for d in ["/usr/sbin", "/usr/bin", "/usr/local/sbin", "/usr/local/bin", "/opt/homebrew/bin", "/opt/homebrew/sbin"] {
+    for d in [
+        "/usr/sbin",
+        "/usr/bin",
+        "/usr/local/sbin",
+        "/usr/local/bin",
+        "/opt/homebrew/bin",
+        "/opt/homebrew/sbin",
+    ] {
         candidates.push(Path::new(d).join(exe_name));
     }
     if cfg!(windows) {
@@ -68,9 +79,20 @@ pub fn find_openconnect(explicit: Option<&Path>) -> Option<PathBuf> {
 }
 
 pub async fn openconnect_version(path: &Path) -> Option<String> {
-    let child = Command::new(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().ok()?;
-    let out = tokio::time::timeout(Duration::from_secs(5), child.wait_with_output()).await.ok()?.ok()?;
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let child = Command::new(path)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let out = tokio::time::timeout(Duration::from_secs(5), child.wait_with_output())
+        .await
+        .ok()?
+        .ok()?;
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     text.lines().next().map(|l| l.trim().to_string())
 }
 
@@ -98,7 +120,10 @@ pub fn redact(line: &str) -> String {
             out.push(';');
         }
         let lower = part.to_ascii_lowercase();
-        if ["mrhsession", "f5_st", "cookie", "lastmrh_session", "webvpn"].iter().any(|k| lower.contains(k)) {
+        if ["mrhsession", "f5_st", "cookie", "lastmrh_session", "webvpn"]
+            .iter()
+            .any(|k| lower.contains(k))
+        {
             match part.split_once('=') {
                 Some((k, _)) => {
                     out.push_str(k);
@@ -117,20 +142,59 @@ pub fn redact(line: &str) -> String {
 pub fn classify_failure(lines: &[String]) -> ErrorCode {
     let text = lines.join("\n").to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
-    if has(&["failed to open tun", "operation not permitted", "permission denied", "cannot open \"/dev/net/tun\"", "access is denied", "wintun"]) && has(&["tun", "permission", "denied", "permitted"]) {
+    if has(&[
+        "failed to open tun",
+        "operation not permitted",
+        "permission denied",
+        "cannot open \"/dev/net/tun\"",
+        "access is denied",
+        "wintun",
+    ]) && has(&["tun", "permission", "denied", "permitted"])
+    {
         ErrorCode::PermissionDenied
-    } else if has(&["cookie was rejected", "cookie is no longer valid", "session has expired", "session terminated by server", "unexpected 302", "my.logout.php3", "authentication failed", "invalid session"]) {
+    } else if (text.contains("/vdesk/vpn/index.php3") && text.contains("302 found"))
+        || has(&[
+            "cookie was rejected",
+            "cookie is no longer valid",
+            "session has expired",
+            "session terminated by server",
+            "unexpected 302",
+            "my.logout.php3",
+            "authentication failed",
+            "invalid session",
+        ])
+    {
         ErrorCode::SessionExpired
-    } else if has(&["failed to connect to host", "connection refused", "getaddrinfo failed", "network is unreachable", "no route to host", "ssl connection failure", "failed to reconnect", "timed out"]) {
+    } else if has(&[
+        "failed to connect to host",
+        "connection refused",
+        "getaddrinfo failed",
+        "network is unreachable",
+        "no route to host",
+        "ssl connection failure",
+        "failed to reconnect",
+        "timed out",
+    ]) {
         ErrorCode::ServerUnavailable
-    } else if has(&["failed to find vpn profile", "no vpn profile", "unknown protocol", "unsupported"]) {
+    } else if has(&[
+        "failed to find vpn profile",
+        "no vpn profile",
+        "unknown protocol",
+        "unsupported",
+    ]) {
         ErrorCode::UnsupportedServerPolicy
     } else {
         ErrorCode::TunnelFailed
     }
 }
 
-pub async fn spawn(settings: &EngineSettings, openconnect: &Path, cookie: &Secret, generation: u64, events: mpsc::Sender<Ctl>) -> Result<EngineHandle, AppError> {
+pub async fn spawn(
+    settings: &EngineSettings,
+    openconnect: &Path,
+    cookie: &Secret,
+    generation: u64,
+    events: mpsc::Sender<Ctl>,
+) -> Result<EngineHandle, AppError> {
     let mut cmd = Command::new(openconnect);
     cmd.arg("--protocol=f5")
         .arg("--cookie-on-stdin")
@@ -156,23 +220,38 @@ pub async fn spawn(settings: &EngineSettings, openconnect: &Path, cookie: &Secre
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
     let mut child: Child = cmd.spawn().map_err(|e| {
-        let code = if e.kind() == std::io::ErrorKind::PermissionDenied { ErrorCode::PermissionDenied } else { ErrorCode::EngineMissing };
+        let code = if e.kind() == std::io::ErrorKind::PermissionDenied {
+            ErrorCode::PermissionDenied
+        } else {
+            ErrorCode::EngineMissing
+        };
         AppError::new(code, format!("cannot start OpenConnect: {e}"))
     })?;
     if let Some(mut stdin) = child.stdin.take() {
         let data = format!("{}\n", cookie.expose());
-        stdin
-            .write_all(data.as_bytes())
-            .await
-            .map_err(|e| AppError::new(ErrorCode::TunnelFailed, format!("cannot pass session to OpenConnect: {e}")))?;
+        stdin.write_all(data.as_bytes()).await.map_err(|e| {
+            AppError::new(
+                ErrorCode::TunnelFailed,
+                format!("cannot pass session to OpenConnect: {e}"),
+            )
+        })?;
         drop(stdin);
     }
     let pid = child.id();
 
     let (line_tx, mut line_rx) = mpsc::channel::<String>(256);
-    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)]
-        .into_iter()
-        .flatten()
+    for stream in [
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+    ]
+    .into_iter()
+    .flatten()
     {
         let tx = line_tx.clone();
         tokio::spawn(async move {
@@ -214,19 +293,43 @@ pub async fn spawn(settings: &EngineSettings, openconnect: &Path, cookie: &Secre
             None
         } else {
             let code = classify_failure(&tail);
-            Some(AppError::new(code, tail.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join(" / ")))
+            Some(AppError::new(
+                code,
+                tail.iter()
+                    .rev()
+                    .take(6)
+                    .rev()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" / "),
+            ))
         };
-        let _ = events.send(Ctl::EngineExited { generation, success, error }).await;
+        let _ = events
+            .send(Ctl::EngineExited {
+                generation,
+                success,
+                error,
+            })
+            .await;
     });
 
-    Ok(EngineHandle { pid, stop_tx: Some(stop_tx) })
+    Ok(EngineHandle {
+        pid,
+        stop_tx: Some(stop_tx),
+    })
 }
 
 async fn graceful_stop(child: &mut Child) {
     #[cfg(unix)]
     if let Some(pid) = child.id() {
-        let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), nix::sys::signal::Signal::SIGINT);
-        if tokio::time::timeout(Duration::from_secs(8), child.wait()).await.is_ok() {
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid as i32),
+            nix::sys::signal::Signal::SIGINT,
+        );
+        if tokio::time::timeout(Duration::from_secs(8), child.wait())
+            .await
+            .is_ok()
+        {
             return;
         }
     }
@@ -238,9 +341,22 @@ async fn graceful_stop(child: &mut Child) {
 pub fn kill_stale(pid: u32) {
     #[cfg(target_os = "linux")]
     {
-        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        if comm.trim() == "openconnect" {
-            let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), nix::sys::signal::Signal::SIGINT);
+        use nix::sys::signal::{Signal, kill};
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let is_openconnect = cmdline
+            .split(|b| *b == 0)
+            .take(2)
+            .any(|arg| String::from_utf8_lossy(arg).ends_with("openconnect"));
+        if is_openconnect {
+            let p = nix::unistd::Pid::from_raw(pid as i32);
+            let _ = kill(p, Signal::SIGINT);
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if kill(p, None).is_err() {
+                    return;
+                }
+            }
+            let _ = kill(p, Signal::SIGKILL);
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -253,17 +369,50 @@ mod tests {
 
     #[test]
     fn redacts_cookies() {
-        assert_eq!(redact("Cookie: MRHSession=abc123; F5_ST=zz"), "Cookie: MRHSession=<redacted>; F5_ST=<redacted>");
-        assert_eq!(redact("Connected to 141.223.253.123:443"), "Connected to 141.223.253.123:443");
+        assert_eq!(
+            redact("Cookie: MRHSession=abc123; F5_ST=zz"),
+            "Cookie: MRHSession=<redacted>; F5_ST=<redacted>"
+        );
+        assert_eq!(
+            redact("Connected to 141.223.253.123:443"),
+            "Connected to 141.223.253.123:443"
+        );
     }
 
     #[test]
     fn classifies_failures() {
         let l = |s: &str| vec![s.to_string()];
-        assert_eq!(classify_failure(&l("Failed to open tun device: Operation not permitted")), ErrorCode::PermissionDenied);
-        assert_eq!(classify_failure(&l("Unexpected 302 result from server")), ErrorCode::SessionExpired);
-        assert_eq!(classify_failure(&l("Failed to connect to host vpn.postech.ac.kr")), ErrorCode::ServerUnavailable);
-        assert_eq!(classify_failure(&l("Failed to find VPN profile on server")), ErrorCode::UnsupportedServerPolicy);
-        assert_eq!(classify_failure(&l("something odd")), ErrorCode::TunnelFailed);
+        assert_eq!(
+            classify_failure(&l("Failed to open tun device: Operation not permitted")),
+            ErrorCode::PermissionDenied
+        );
+        assert_eq!(
+            classify_failure(&l("Unexpected 302 result from server")),
+            ErrorCode::SessionExpired
+        );
+        // Real OpenConnect 9.12 output for an invalid F5 session against vpn.postech.ac.kr.
+        let real: Vec<String> = [
+            "GET https://vpn.postech.ac.kr/vdesk/vpn/index.php3?outform=xml&client_version=2.0",
+            "Connected to 141.223.253.123:443",
+            "Got HTTP response: HTTP/1.0 302 Found",
+            "Creating SSL connection failed",
+            "Unknown error; exiting.",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(classify_failure(&real), ErrorCode::SessionExpired);
+        assert_eq!(
+            classify_failure(&l("Failed to connect to host vpn.postech.ac.kr")),
+            ErrorCode::ServerUnavailable
+        );
+        assert_eq!(
+            classify_failure(&l("Failed to find VPN profile on server")),
+            ErrorCode::UnsupportedServerPolicy
+        );
+        assert_eq!(
+            classify_failure(&l("something odd")),
+            ErrorCode::TunnelFailed
+        );
     }
 }

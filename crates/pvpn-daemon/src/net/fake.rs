@@ -32,7 +32,10 @@ impl Default for FakeBackend {
             state: Mutex::new(FakeState::default()),
             underlying: UnderlyingNetwork {
                 local_networks: vec!["192.168.0.0/24".parse().expect("valid")],
-                dns_servers: vec![SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1)), 53)],
+                dns_servers: vec![SocketAddr::new(
+                    IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1)),
+                    53,
+                )],
             },
             listen: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         }
@@ -41,7 +44,13 @@ impl Default for FakeBackend {
 
 impl FakeBackend {
     pub fn snapshot_routes(&self) -> Vec<IpNet> {
-        self.state.lock().expect("lock").routes.iter().copied().collect()
+        self.state
+            .lock()
+            .expect("lock")
+            .routes
+            .iter()
+            .copied()
+            .collect()
     }
 }
 
@@ -76,7 +85,11 @@ impl NetBackend for FakeBackend {
         Ok(())
     }
     async fn add_blocked(&self, nets: &[IpNet]) -> Result<(), NetError> {
-        self.state.lock().expect("lock").blocked.extend(nets.iter().copied());
+        self.state
+            .lock()
+            .expect("lock")
+            .blocked
+            .extend(nets.iter().copied());
         Ok(())
     }
     async fn remove_blocked(&self, nets: &[IpNet]) -> Result<(), NetError> {
@@ -86,7 +99,11 @@ impl NetBackend for FakeBackend {
         }
         Ok(())
     }
-    async fn apply_dns(&self, _cfg: &TunnelConfig, setup: &DnsSetup) -> Result<AppliedDns, NetError> {
+    async fn apply_dns(
+        &self,
+        _cfg: &TunnelConfig,
+        setup: &DnsSetup,
+    ) -> Result<AppliedDns, NetError> {
         self.state.lock().expect("lock").dns = Some(setup.clone());
         Ok(AppliedDns::None)
     }

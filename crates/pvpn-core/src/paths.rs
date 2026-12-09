@@ -46,7 +46,9 @@ pub fn service_state_dir() -> PathBuf {
         return PathBuf::from(dir);
     }
     if cfg!(windows) {
-        let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        let base = std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
         base.join(DIR_NAME)
     } else if cfg!(target_os = "macos") {
         PathBuf::from("/Library/Application Support").join(crate::APP_ID)

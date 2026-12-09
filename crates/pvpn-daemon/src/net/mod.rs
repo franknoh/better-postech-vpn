@@ -11,13 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::hook::TunnelConfig;
 
+pub mod fake;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
-pub mod fake;
 
 #[cfg(target_os = "linux")]
 pub use linux::LinuxBackend as SystemBackend;
@@ -31,9 +31,15 @@ pub use windows::WindowsBackend as SystemBackend;
 pub enum DnsSetup {
     /// Split mode: queries for `domains` (and their subdomains) go to the
     /// local DNS service at `proxy`; everything else is untouched.
-    Split { proxy: SocketAddr, domains: Vec<String> },
+    Split {
+        proxy: SocketAddr,
+        domains: Vec<String>,
+    },
     /// Full mode: all queries go to the VPN DNS servers.
-    Full { servers: Vec<IpAddr>, search: Vec<String> },
+    Full {
+        servers: Vec<IpAddr>,
+        search: Vec<String>,
+    },
 }
 
 /// What was changed, so it can be undone even after a crash.
@@ -41,17 +47,34 @@ pub enum DnsSetup {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AppliedDns {
     /// systemd-resolved drop-in file (Linux).
-    ResolvedDropIn { path: String },
+    ResolvedDropIn {
+        path: String,
+    },
     /// Per-link systemd-resolved configuration (Linux).
-    ResolvedLink { interface: String },
-    /// /etc/resolv.conf replaced; original content kept here (Linux).
-    ResolvConf { original: String },
+    ResolvedLink {
+        interface: String,
+    },
+    /// /etc/resolv.conf replaced; original content kept here (Linux). When
+    /// the file was a symlink (NetworkManager, resolvconf, WSL), the link
+    /// target is recorded and the link itself is restored.
+    ResolvConf {
+        original: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        symlink: Option<String>,
+    },
     /// Files created under /etc/resolver (macOS).
-    ResolverFiles { paths: Vec<String> },
+    ResolverFiles {
+        paths: Vec<String>,
+    },
     /// Dynamic store DNS override for a network service (macOS).
-    Scutil { service: String, original: Option<String> },
+    Scutil {
+        service: String,
+        original: Option<String>,
+    },
     /// NRPT rules identified by comment (Windows).
-    Nrpt { comment: String },
+    Nrpt {
+        comment: String,
+    },
     None,
 }
 
@@ -81,18 +104,47 @@ pub trait NetBackend: Send + Sync + 'static {
     fn name(&self) -> &'static str;
     /// Interface name to request from OpenConnect, if the platform allows naming it.
     fn requested_interface(&self) -> Option<String>;
-    fn configure_interface(&self, cfg: &TunnelConfig) -> impl Future<Output = Result<(), NetError>> + Send;
-    fn add_routes(&self, cfg: &TunnelConfig, nets: &[IpNet]) -> impl Future<Output = Result<(), NetError>> + Send;
-    fn remove_routes(&self, interface: &str, nets: &[IpNet]) -> impl Future<Output = Result<(), NetError>> + Send;
+    fn configure_interface(
+        &self,
+        cfg: &TunnelConfig,
+    ) -> impl Future<Output = Result<(), NetError>> + Send;
+    fn add_routes(
+        &self,
+        cfg: &TunnelConfig,
+        nets: &[IpNet],
+    ) -> impl Future<Output = Result<(), NetError>> + Send;
+    fn remove_routes(
+        &self,
+        interface: &str,
+        nets: &[IpNet],
+    ) -> impl Future<Output = Result<(), NetError>> + Send;
     fn add_blocked(&self, nets: &[IpNet]) -> impl Future<Output = Result<(), NetError>> + Send;
     fn remove_blocked(&self, nets: &[IpNet]) -> impl Future<Output = Result<(), NetError>> + Send;
-    fn apply_dns(&self, cfg: &TunnelConfig, setup: &DnsSetup) -> impl Future<Output = Result<AppliedDns, NetError>> + Send;
-    fn restore_dns(&self, applied: &AppliedDns) -> impl Future<Output = Result<(), NetError>> + Send;
+    fn apply_dns(
+        &self,
+        cfg: &TunnelConfig,
+        setup: &DnsSetup,
+    ) -> impl Future<Output = Result<AppliedDns, NetError>> + Send;
+    fn restore_dns(
+        &self,
+        applied: &AppliedDns,
+    ) -> impl Future<Output = Result<(), NetError>> + Send;
     fn flush_dns_cache(&self) -> impl Future<Output = ()> + Send;
-    fn underlying(&self, tunnel_interface: Option<&str>) -> impl Future<Output = UnderlyingNetwork> + Send;
-    fn interface_counters(&self, interface: &str) -> impl Future<Output = Option<(u64, u64)>> + Send;
+    fn underlying(
+        &self,
+        tunnel_interface: Option<&str>,
+    ) -> impl Future<Output = UnderlyingNetwork> + Send;
+    fn interface_counters(
+        &self,
+        interface: &str,
+    ) -> impl Future<Output = Option<(u64, u64)>> + Send;
     /// Removes anything left behind by a previous run.
-    fn cleanup_stale(&self, interface: Option<&str>, routes: &[IpNet], blocked: &[IpNet]) -> impl Future<Output = ()> + Send;
+    fn cleanup_stale(
+        &self,
+        interface: Option<&str>,
+        routes: &[IpNet],
+        blocked: &[IpNet],
+    ) -> impl Future<Output = ()> + Send;
     /// Address the local DNS service listens on.
     fn dns_listen_addr(&self) -> SocketAddr;
 }
@@ -102,12 +154,24 @@ pub(crate) async fn run(program: &str, args: &[&str]) -> Result<String, NetError
     run_with_input(program, args, None).await
 }
 
-pub(crate) async fn run_with_input(program: &str, args: &[&str], input: Option<&str>) -> Result<String, NetError> {
-    use tokio::io::AsyncWriteExt;
+pub(crate) async fn run_with_input(
+    program: &str,
+    args: &[&str],
+    input: Option<&str>,
+) -> Result<String, NetError> {
     use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
     tracing::debug!(program, ?args, "exec");
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    cmd.args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -129,12 +193,19 @@ pub(crate) async fn run_with_input(program: &str, args: &[&str], input: Option<&
         })??;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if stderr.contains("Operation not permitted") || stderr.contains("Permission denied") || stderr.contains("Access is denied") {
+        if stderr.contains("Operation not permitted")
+            || stderr.contains("Permission denied")
+            || stderr.contains("Access is denied")
+        {
             return Err(NetError::PermissionDenied(format!("{program}: {stderr}")));
         }
         return Err(NetError::Command {
             program: program.to_string(),
-            detail: format!("{}: {}", out.status, stderr.lines().take(5).collect::<Vec<_>>().join(" / ")),
+            detail: format!(
+                "{}: {}",
+                out.status,
+                stderr.lines().take(5).collect::<Vec<_>>().join(" / ")
+            ),
         });
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
@@ -145,7 +216,9 @@ pub fn parse_resolv_conf(text: &str) -> Vec<IpAddr> {
     text.lines()
         .filter_map(|l| {
             let mut it = l.split_whitespace();
-            (it.next()? == "nameserver").then(|| it.next()?.split('%').next()?.parse().ok()).flatten()
+            (it.next()? == "nameserver")
+                .then(|| it.next()?.split('%').next()?.parse().ok())
+                .flatten()
         })
         .collect()
 }
@@ -170,7 +243,13 @@ mod tests {
     #[test]
     fn resolv_conf_parsing() {
         let t = "# comment\nnameserver 10.255.255.254\nnameserver fe80::1%eth0\nsearch lan\noptions edns0\n";
-        assert_eq!(parse_resolv_conf(t), vec!["10.255.255.254".parse::<IpAddr>().unwrap(), "fe80::1".parse().unwrap()]);
+        assert_eq!(
+            parse_resolv_conf(t),
+            vec![
+                "10.255.255.254".parse::<IpAddr>().unwrap(),
+                "fe80::1".parse().unwrap()
+            ]
+        );
     }
 
     #[test]
@@ -182,6 +261,9 @@ mod tests {
                 _ => unreachable!(),
             })
             .collect();
-        assert_eq!(routing_domains(&pats), vec!["example.com", "postech.ac.kr", "use-application-dns.net"]);
+        assert_eq!(
+            routing_domains(&pats),
+            vec!["example.com", "postech.ac.kr", "use-application-dns.net"]
+        );
     }
 }

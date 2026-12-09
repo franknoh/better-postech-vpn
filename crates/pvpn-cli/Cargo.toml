@@ -1,0 +1,33 @@
+[package]
+name = "pvpn-cli"
+description = "pvpn: command-line and headless client for Better POSTECH VPN"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pvpn"
+path = "src/main.rs"
+
+[dependencies]
+pvpn-core = { workspace = true, features = ["transport"] }
+pvpn-auth.workspace = true
+pvpn-client.workspace = true
+pvpn-daemon.workspace = true
+anyhow.workspace = true
+clap = { version = "4.6", features = ["derive", "env"] }
+rpassword = "7.5"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.30", features = ["user"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"

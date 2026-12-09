@@ -78,13 +78,18 @@ pub struct ParsedForm {
 pub enum Page {
     Form(ParsedForm),
     /// A form with only hidden inputs that the browser would auto-submit.
-    AutoSubmit { action: Option<String>, hidden: Vec<(String, String)> },
+    AutoSubmit {
+        action: Option<String>,
+        hidden: Vec<(String, String)>,
+    },
     /// Authenticator-app enrollment (QR code) that must be completed in a browser.
     Enrollment,
     /// The server requires endpoint inspection or a native client component.
     EndpointInspection,
     /// A logout/denied page with the server's message.
-    Logout { message: Option<String> },
+    Logout {
+        message: Option<String>,
+    },
     Unknown,
 }
 
@@ -95,7 +100,11 @@ fn sel(s: &str) -> Selector {
 /// Collapses whitespace and bounds the length of server-provided text.
 pub fn clean_text(s: &str) -> Option<String> {
     let collapsed = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cleaned: String = collapsed.chars().filter(|c| !c.is_control()).take(300).collect();
+    let cleaned: String = collapsed
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(300)
+        .collect();
     (!cleaned.is_empty()).then_some(cleaned)
 }
 
@@ -150,7 +159,11 @@ pub fn parse_page(html: &str, path: &str) -> Page {
     if has_qr {
         return Page::Enrollment;
     }
-    if lower.contains("inspection_host") || lower.contains("endpoint inspection") || lower.contains("epi_") || lower.contains("f5epi") {
+    if lower.contains("inspection_host")
+        || lower.contains("endpoint inspection")
+        || lower.contains("epi_")
+        || lower.contains("f5epi")
+    {
         return Page::EndpointInspection;
     }
     Page::Unknown
@@ -185,7 +198,12 @@ fn parse_form(doc: &Html, form: ElementRef<'_>) -> ParsedForm {
             let options = input
                 .select(&sel("option"))
                 .map(|o| ChoiceOption {
-                    value: o.value().attr("value").map(str::to_string).or_else(|| element_text(o)).unwrap_or_default(),
+                    value: o
+                        .value()
+                        .attr("value")
+                        .map(str::to_string)
+                        .or_else(|| element_text(o))
+                        .unwrap_or_default(),
                     label: element_text(o).unwrap_or_default(),
                     selected: o.value().attr("selected").is_some(),
                 })
@@ -214,7 +232,11 @@ fn parse_form(doc: &Html, form: ElementRef<'_>) -> ParsedForm {
                     selected: el.attr("checked").is_some(),
                 };
                 push_order(&name, &mut order);
-                if let Some(FormField { kind: FieldKind::Choice { options }, .. }) = fields.iter_mut().find(|f| f.name == name) {
+                if let Some(FormField {
+                    kind: FieldKind::Choice { options },
+                    ..
+                }) = fields.iter_mut().find(|f| f.name == name)
+                {
                     options.push(option);
                 } else {
                     // The group label uses the id prefix of its first option (input_3_0 -> input_3).
@@ -222,7 +244,9 @@ fn parse_form(doc: &Html, form: ElementRef<'_>) -> ParsedForm {
                     fields.push(FormField {
                         label: label_for(group_id),
                         role: FieldRole::Other,
-                        kind: FieldKind::Choice { options: vec![option] },
+                        kind: FieldKind::Choice {
+                            options: vec![option],
+                        },
                         name,
                     });
                 }
@@ -232,7 +256,9 @@ fn parse_form(doc: &Html, form: ElementRef<'_>) -> ParsedForm {
                 fields.push(FormField {
                     label: label_for(id),
                     role: FieldRole::Other,
-                    kind: FieldKind::Checkbox { value: if value.is_empty() { "on".into() } else { value } },
+                    kind: FieldKind::Checkbox {
+                        value: if value.is_empty() { "on".into() } else { value },
+                    },
                     name,
                 });
             }
@@ -277,13 +303,28 @@ fn parse_form(doc: &Html, form: ElementRef<'_>) -> ParsedForm {
         fields,
         hidden,
         order,
-        action: form.value().attr("action").map(str::to_string).filter(|a| !a.trim().is_empty()),
+        action: form
+            .value()
+            .attr("action")
+            .map(str::to_string)
+            .filter(|a| !a.trim().is_empty()),
     }
 }
 
 fn looks_like_code_prompt(s: &str) -> bool {
     let l = s.to_lowercase();
-    ["otp", "code", "코드", "인증 번호", "인증번호", "token", "passcode", "verification"].iter().any(|k| l.contains(k))
+    [
+        "otp",
+        "code",
+        "코드",
+        "인증 번호",
+        "인증번호",
+        "token",
+        "passcode",
+        "verification",
+    ]
+    .iter()
+    .any(|k| l.contains(k))
 }
 
 fn assign_roles(fields: &mut [FormField], title: Option<&str>) {
@@ -297,22 +338,38 @@ fn assign_roles(fields: &mut [FormField], title: Option<&str>) {
             (FieldKind::Password, "_F5_challenge") if has_verify => FieldRole::NewPassword,
             (_, "_F5_challenge") => FieldRole::Otp,
             (FieldKind::Choice { options }, name) => {
-                let values = options.iter().map(|o| o.value.to_ascii_uppercase()).collect::<Vec<_>>();
-                let mfa_values = values.iter().any(|v| ["SMTP", "QR", "OTP", "EMAIL", "SMS", "TOTP", "PUSH"].contains(&v.as_str()));
-                if name == "auth" || mfa_values || label.contains("인증") || label.to_lowercase().contains("factor") {
+                let values = options
+                    .iter()
+                    .map(|o| o.value.to_ascii_uppercase())
+                    .collect::<Vec<_>>();
+                let mfa_values = values.iter().any(|v| {
+                    ["SMTP", "QR", "OTP", "EMAIL", "SMS", "TOTP", "PUSH"].contains(&v.as_str())
+                });
+                if name == "auth"
+                    || mfa_values
+                    || label.contains("인증")
+                    || label.to_lowercase().contains("factor")
+                {
                     FieldRole::MfaMethod
                 } else {
                     FieldRole::Other
                 }
             }
-            (FieldKind::Text | FieldKind::Password, _) if looks_like_code_prompt(&label) || title.is_some_and(looks_like_code_prompt) => FieldRole::Otp,
+            (FieldKind::Text | FieldKind::Password, _)
+                if looks_like_code_prompt(&label) || title.is_some_and(looks_like_code_prompt) =>
+            {
+                FieldRole::Otp
+            }
             _ => FieldRole::Other,
         };
     }
 }
 
 /// Serializes a form submission in document order. Unknown keys are ignored.
-pub fn encode_submission(form: &ParsedForm, values: &std::collections::HashMap<String, String>) -> String {
+pub fn encode_submission(
+    form: &ParsedForm,
+    values: &std::collections::HashMap<String, String>,
+) -> String {
     let mut ser = url::form_urlencoded::Serializer::new(String::new());
     for name in &form.order {
         if let Some((_, v)) = form.hidden.iter().find(|(n, _)| n == name) {
@@ -324,12 +381,18 @@ pub fn encode_submission(form: &ParsedForm, values: &std::collections::HashMap<S
         };
         match &field.kind {
             FieldKind::Checkbox { value } => {
-                if values.get(name).is_some_and(|v| v == value || v == "true" || v == "on") {
+                if values
+                    .get(name)
+                    .is_some_and(|v| v == value || v == "true" || v == "on")
+                {
                     ser.append_pair(name, value);
                 }
             }
             FieldKind::Choice { options } => {
-                let chosen = values.get(name).cloned().or_else(|| options.iter().find(|o| o.selected).map(|o| o.value.clone()));
+                let chosen = values
+                    .get(name)
+                    .cloned()
+                    .or_else(|| options.iter().find(|o| o.selected).map(|o| o.value.clone()));
                 if let Some(v) = chosen {
                     ser.append_pair(name, &v);
                 }
@@ -369,12 +432,27 @@ mod tests {
         assert_eq!(f.title.as_deref(), Some("POSTECH SSL-VPN 로그온"));
         assert_eq!(f.message, None);
         let roles: Vec<_> = f.fields.iter().map(|x| (x.name.as_str(), x.role)).collect();
-        assert_eq!(roles, vec![("username", FieldRole::Username), ("password", FieldRole::Password), ("auth", FieldRole::MfaMethod)]);
-        let FieldKind::Choice { options } = &f.fields[2].kind else { panic!() };
-        assert_eq!(options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(), vec!["SMTP", "QR"]);
+        assert_eq!(
+            roles,
+            vec![
+                ("username", FieldRole::Username),
+                ("password", FieldRole::Password),
+                ("auth", FieldRole::MfaMethod)
+            ]
+        );
+        let FieldKind::Choice { options } = &f.fields[2].kind else {
+            panic!()
+        };
+        assert_eq!(
+            options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
+            vec!["SMTP", "QR"]
+        );
         assert_eq!(f.fields[2].label.as_deref(), Some("2차인증 선택"));
         assert_eq!(f.fields[0].label.as_deref(), Some("사용자 이름"));
-        assert_eq!(f.hidden, vec![("vhost".to_string(), "standard".to_string())]);
+        assert_eq!(
+            f.hidden,
+            vec![("vhost".to_string(), "standard".to_string())]
+        );
         // The unrelated input outside the form is ignored.
         assert!(!f.order.iter().any(|n| n.contains("vpn-input")));
     }
@@ -388,13 +466,19 @@ mod tests {
             ("auth".to_string(), "SMTP".to_string()),
             ("injected".to_string(), "ignored".to_string()),
         ]);
-        assert_eq!(encode_submission(&f, &values), "username=hemos.user&password=p%26ss+w%3Drd&auth=SMTP&vhost=standard");
+        assert_eq!(
+            encode_submission(&f, &values),
+            "username=hemos.user&password=p%26ss+w%3Drd&auth=SMTP&vhost=standard"
+        );
     }
 
     #[test]
     fn reports_server_error_text() {
         let f = form(LOGIN_ERROR);
-        assert_eq!(f.message.as_deref(), Some("사용자 이름 또는 암호가 올바르지 않습니다."));
+        assert_eq!(
+            f.message.as_deref(),
+            Some("사용자 이름 또는 암호가 올바르지 않습니다.")
+        );
     }
 
     #[test]
@@ -403,13 +487,19 @@ mod tests {
         assert_eq!(f.kind, FormKind::Challenge);
         assert_eq!(f.fields.len(), 1);
         assert_eq!(f.fields[0].role, FieldRole::Otp);
-        assert_eq!(f.title.as_deref(), Some("이메일로 전송된 인증 코드를 입력하세요."));
+        assert_eq!(
+            f.title.as_deref(),
+            Some("이메일로 전송된 인증 코드를 입력하세요.")
+        );
     }
 
     #[test]
     fn classifies_other_pages() {
         assert_eq!(parse_page(ENROLL, "/my.policy"), Page::Enrollment);
-        assert_eq!(parse_page(INSPECTION, "/my.policy"), Page::EndpointInspection);
+        assert_eq!(
+            parse_page(INSPECTION, "/my.policy"),
+            Page::EndpointInspection
+        );
         match parse_page(LOGOUT, "/my.logout.php3?errorcode=19") {
             Page::Logout { message } => assert!(message.unwrap().contains("Access was denied")),
             other => panic!("{other:?}"),
@@ -421,7 +511,10 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(parse_page("<html><body>hello</body></html>", "/"), Page::Unknown);
+        assert_eq!(
+            parse_page("<html><body>hello</body></html>", "/"),
+            Page::Unknown
+        );
     }
 
     #[test]

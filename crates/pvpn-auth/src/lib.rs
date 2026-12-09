@@ -115,7 +115,8 @@ const MAX_AUTO_SUBMITS: usize = 5;
 impl AuthClient {
     /// Client for the official server.
     pub fn new() -> Result<Self, AuthError> {
-        let base = Url::parse(&format!("https://{}/", pvpn_core::OFFICIAL_SERVER_HOST)).expect("valid URL");
+        let base = Url::parse(&format!("https://{}/", pvpn_core::OFFICIAL_SERVER_HOST))
+            .expect("valid URL");
         Self::with_base_url(base)
     }
 
@@ -128,7 +129,11 @@ impl AuthClient {
             .redirect(Policy::limited(10))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
-            .user_agent(concat!("Mozilla/5.0 (compatible; BetterPOSTECHVPN/", env!("CARGO_PKG_VERSION"), ")"))
+            .user_agent(concat!(
+                "Mozilla/5.0 (compatible; BetterPOSTECHVPN/",
+                env!("CARGO_PKG_VERSION"),
+                ")"
+            ))
             .https_only(base.scheme() == "https")
             .build()
             .map_err(|e| AuthError::Protocol(e.to_string()))?;
@@ -146,7 +151,12 @@ impl AuthClient {
 
     /// Starts a new logon and returns the first step.
     pub async fn start(&self) -> Result<AuthStep, AuthError> {
-        let resp = self.http.get(self.base.clone()).send().await.map_err(net_err)?;
+        let resp = self
+            .http
+            .get(self.base.clone())
+            .send()
+            .await
+            .map_err(net_err)?;
         self.handle(resp, None).await
     }
 
@@ -156,7 +166,10 @@ impl AuthClient {
             let guard = self.pending.lock().expect("lock");
             let p = guard.as_ref().ok_or(AuthError::NotStarted)?;
             let url = match &p.form.action {
-                Some(a) => p.url.join(a).map_err(|e| AuthError::Protocol(e.to_string()))?,
+                Some(a) => p
+                    .url
+                    .join(a)
+                    .map_err(|e| AuthError::Protocol(e.to_string()))?,
                 None => p.url.clone(),
             };
             (encode_submission(&p.form, values), url, p.form.kind)
@@ -165,7 +178,10 @@ impl AuthClient {
         let resp = self
             .http
             .post(url)
-            .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
             .body(body)
             .send()
             .await
@@ -175,7 +191,10 @@ impl AuthClient {
 
     fn ensure_same_origin(&self, url: &Url) -> Result<(), AuthError> {
         if url.origin() != self.base.origin() {
-            return Err(AuthError::Protocol(format!("refusing to submit credentials to another origin ({})", url.host_str().unwrap_or("?"))));
+            return Err(AuthError::Protocol(format!(
+                "refusing to submit credentials to another origin ({})",
+                url.host_str().unwrap_or("?")
+            )));
         }
         Ok(())
     }
@@ -185,12 +204,17 @@ impl AuthClient {
         let value = header.to_str().ok()?.to_string();
         let has_session = value.split(';').any(|c| {
             let c = c.trim();
-            c.strip_prefix("MRHSession=").is_some_and(|v| !v.is_empty() && v != "deleted")
+            c.strip_prefix("MRHSession=")
+                .is_some_and(|v| !v.is_empty() && v != "deleted")
         });
         has_session.then_some(Secret(value))
     }
 
-    async fn handle(&self, mut resp: reqwest::Response, prev: Option<FormKind>) -> Result<AuthStep, AuthError> {
+    async fn handle(
+        &self,
+        mut resp: reqwest::Response,
+        prev: Option<FormKind>,
+    ) -> Result<AuthStep, AuthError> {
         for _ in 0..=MAX_AUTO_SUBMITS {
             let status = resp.status();
             let url = resp.url().clone();
@@ -202,20 +226,30 @@ impl AuthClient {
                 *self.pending.lock().expect("lock") = None;
                 return match self.session_cookie() {
                     Some(session_cookie) => Ok(AuthStep::Success { session_cookie }),
-                    None => Err(AuthError::Protocol("logon finished without a session cookie".into())),
+                    None => Err(AuthError::Protocol(
+                        "logon finished without a session cookie".into(),
+                    )),
                 };
             }
             match parse_page(&body, url.path()) {
                 Page::Form(form) => {
                     let error = match (prev, form.kind) {
-                        (Some(FormKind::Logon), FormKind::Logon) => Some(ErrorCode::InvalidCredentials),
-                        (Some(FormKind::Challenge), FormKind::Logon | FormKind::Challenge) => Some(ErrorCode::MfaFailed),
+                        (Some(FormKind::Logon), FormKind::Logon) => {
+                            Some(ErrorCode::InvalidCredentials)
+                        }
+                        (Some(FormKind::Challenge), FormKind::Logon | FormKind::Challenge) => {
+                            Some(ErrorCode::MfaFailed)
+                        }
                         _ => None,
                     };
                     let prompt = AuthPrompt {
                         kind: form.kind,
                         title: form.title.clone(),
-                        message: if error.is_some() { None } else { form.message.clone() },
+                        message: if error.is_some() {
+                            None
+                        } else {
+                            form.message.clone()
+                        },
                         fields: form.fields.clone(),
                         error: error.map(|code| PromptError {
                             code,
@@ -227,7 +261,9 @@ impl AuthClient {
                 }
                 Page::AutoSubmit { action, hidden } => {
                     let target = match action {
-                        Some(a) => url.join(&a).map_err(|e| AuthError::Protocol(e.to_string()))?,
+                        Some(a) => url
+                            .join(&a)
+                            .map_err(|e| AuthError::Protocol(e.to_string()))?,
                         None => url.clone(),
                     };
                     self.ensure_same_origin(&target)?;
@@ -238,7 +274,10 @@ impl AuthClient {
                     resp = self
                         .http
                         .post(target)
-                        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                        .header(
+                            reqwest::header::CONTENT_TYPE,
+                            "application/x-www-form-urlencoded",
+                        )
                         .body(ser.finish())
                         .send()
                         .await
@@ -273,13 +312,18 @@ impl AuthClient {
                 }
             }
         }
-        Err(AuthError::Protocol("too many automatic form submissions".into()))
+        Err(AuthError::Protocol(
+            "too many automatic form submissions".into(),
+        ))
     }
 }
 
 /// Ends an F5 session on the server. Best effort.
 pub async fn logout(session_cookie: &Secret) -> Result<(), AuthError> {
-    let url = format!("https://{}/vdesk/hangup.php3?hangup_error=1", pvpn_core::OFFICIAL_SERVER_HOST);
+    let url = format!(
+        "https://{}/vdesk/hangup.php3?hangup_error=1",
+        pvpn_core::OFFICIAL_SERVER_HOST
+    );
     let client = reqwest::Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(10))

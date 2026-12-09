@@ -24,11 +24,23 @@ pub enum ConnState {
 
 impl ConnState {
     pub fn is_busy(self) -> bool {
-        matches!(self, ConnState::Connecting | ConnState::Authenticating | ConnState::Reconnecting | ConnState::Disconnecting)
+        matches!(
+            self,
+            ConnState::Connecting
+                | ConnState::Authenticating
+                | ConnState::Reconnecting
+                | ConnState::Disconnecting
+        )
     }
 
     pub fn is_active(self) -> bool {
-        matches!(self, ConnState::Connecting | ConnState::Authenticating | ConnState::Connected | ConnState::Reconnecting)
+        matches!(
+            self,
+            ConnState::Connecting
+                | ConnState::Authenticating
+                | ConnState::Connected
+                | ConnState::Reconnecting
+        )
     }
 }
 
@@ -57,7 +69,10 @@ pub enum ErrorCode {
 
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = serde_json::to_value(self).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+        let s = serde_json::to_value(self)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
         f.write_str(&s)
     }
 }
@@ -73,7 +88,10 @@ pub struct AppError {
 
 impl AppError {
     pub fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
-        AppError { code, detail: detail.into() }
+        AppError {
+            code,
+            detail: detail.into(),
+        }
     }
 }
 

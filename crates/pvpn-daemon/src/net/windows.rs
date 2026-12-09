@@ -23,7 +23,19 @@ fn ps_quote(s: &str) -> String {
 
 async fn powershell(script: &str) -> Result<String, NetError> {
     let script = format!("$ErrorActionPreference = 'Stop'\n{script}");
-    run_with_input("powershell.exe", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], Some(&script)).await
+    run_with_input(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "-",
+        ],
+        Some(&script),
+    )
+    .await
 }
 
 impl NetBackend for WindowsBackend {
@@ -42,13 +54,50 @@ impl NetBackend for WindowsBackend {
     async fn configure_interface(&self, cfg: &TunnelConfig) -> Result<(), NetError> {
         let name = format!("name={}", cfg.tundev);
         if let Some(ip4) = cfg.ip4 {
-            run("netsh", &["interface", "ipv4", "set", "address", &name, "static", &ip4.to_string(), "255.255.255.255"]).await?;
+            run(
+                "netsh",
+                &[
+                    "interface",
+                    "ipv4",
+                    "set",
+                    "address",
+                    &name,
+                    "static",
+                    &ip4.to_string(),
+                    "255.255.255.255",
+                ],
+            )
+            .await?;
         }
         if let Some(mtu) = cfg.mtu {
-            let _ = run("netsh", &["interface", "ipv4", "set", "subinterface", &cfg.tundev, &format!("mtu={mtu}"), "store=active"]).await;
+            let _ = run(
+                "netsh",
+                &[
+                    "interface",
+                    "ipv4",
+                    "set",
+                    "subinterface",
+                    &cfg.tundev,
+                    &format!("mtu={mtu}"),
+                    "store=active",
+                ],
+            )
+            .await;
         }
         if let Some(ip6) = cfg.ip6 {
-            let _ = run("netsh", &["interface", "ipv6", "add", "address", &cfg.tundev, &ip6.to_string(), "store=active"]).await;
+            let _ = run(
+                "netsh",
+                &[
+                    "interface",
+                    "ipv6",
+                    "add",
+                    "address",
+                    &cfg.tundev,
+                    &ip6.to_string(),
+                    "store=active",
+                ],
+            )
+            .await;
         }
         Ok(())
     }
@@ -112,7 +161,11 @@ impl NetBackend for WindowsBackend {
         powershell(&s).await.map(|_| ())
     }
 
-    async fn apply_dns(&self, cfg: &TunnelConfig, setup: &DnsSetup) -> Result<AppliedDns, NetError> {
+    async fn apply_dns(
+        &self,
+        cfg: &TunnelConfig,
+        setup: &DnsSetup,
+    ) -> Result<AppliedDns, NetError> {
         let mut s = String::new();
         match setup {
             DnsSetup::Split { proxy, domains } => {
@@ -128,14 +181,26 @@ impl NetBackend for WindowsBackend {
                 }
             }
             DnsSetup::Full { servers, .. } => {
-                let list = servers.iter().map(|s| ps_quote(&s.to_string())).collect::<Vec<_>>().join(",");
-                s.push_str(&format!("Add-DnsClientNrptRule -Namespace '.' -NameServers {list} -Comment {}\n", ps_quote(NRPT_COMMENT)));
-                s.push_str(&format!("Set-DnsClientServerAddress -InterfaceAlias {} -ServerAddresses {list}\n", ps_quote(&cfg.tundev)));
+                let list = servers
+                    .iter()
+                    .map(|s| ps_quote(&s.to_string()))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                s.push_str(&format!(
+                    "Add-DnsClientNrptRule -Namespace '.' -NameServers {list} -Comment {}\n",
+                    ps_quote(NRPT_COMMENT)
+                ));
+                s.push_str(&format!(
+                    "Set-DnsClientServerAddress -InterfaceAlias {} -ServerAddresses {list}\n",
+                    ps_quote(&cfg.tundev)
+                ));
             }
         }
         s.push_str("Clear-DnsClientCache\n");
         powershell(&s).await?;
-        Ok(AppliedDns::Nrpt { comment: NRPT_COMMENT.to_string() })
+        Ok(AppliedDns::Nrpt {
+            comment: NRPT_COMMENT.to_string(),
+        })
     }
 
     async fn restore_dns(&self, applied: &AppliedDns) -> Result<(), NetError> {
@@ -161,7 +226,9 @@ impl NetBackend for WindowsBackend {
                 continue;
             }
             for n in data.ip_networks() {
-                if n.addr.is_loopback() || matches!(n.addr, IpAddr::V6(v6) if (v6.segments()[0] & 0xffc0) == 0xfe80) {
+                if n.addr.is_loopback()
+                    || matches!(n.addr, IpAddr::V6(v6) if (v6.segments()[0] & 0xffc0) == 0xfe80)
+                {
                     continue;
                 }
                 if let Ok(net) = IpNet::new(n.addr, n.prefix) {
@@ -171,24 +238,37 @@ impl NetBackend for WindowsBackend {
         }
         local_networks.sort();
         local_networks.dedup();
-        let exclude = tunnel_interface.map(ps_quote).unwrap_or_else(|| "''".into());
-        let script = format!("Get-DnsClientServerAddress | Where-Object {{ $_.InterfaceAlias -ne {exclude} }} | ForEach-Object {{ $_.ServerAddresses }}");
+        let exclude = tunnel_interface
+            .map(ps_quote)
+            .unwrap_or_else(|| "''".into());
+        let script = format!(
+            "Get-DnsClientServerAddress | Where-Object {{ $_.InterfaceAlias -ne {exclude} }} | ForEach-Object {{ $_.ServerAddresses }}"
+        );
         let dns_servers = powershell(&script)
             .await
             .map(|out| {
                 out.lines()
                     .filter_map(|l| l.trim().parse::<IpAddr>().ok())
-                    .filter(|ip| !ip.is_loopback() && !matches!(ip, IpAddr::V6(v6) if v6.segments()[0] == 0xfec0))
+                    .filter(|ip| {
+                        !ip.is_loopback()
+                            && !matches!(ip, IpAddr::V6(v6) if v6.segments()[0] == 0xfec0)
+                    })
                     .map(|ip| SocketAddr::new(ip, 53))
                     .collect()
             })
             .unwrap_or_default();
-        UnderlyingNetwork { local_networks, dns_servers }
+        UnderlyingNetwork {
+            local_networks,
+            dns_servers,
+        }
     }
 
     async fn interface_counters(&self, interface: &str) -> Option<(u64, u64)> {
         let networks = sysinfo::Networks::new_with_refreshed_list();
-        networks.iter().find(|(n, _)| n.as_str() == interface).map(|(_, d)| (d.total_received(), d.total_transmitted()))
+        networks
+            .iter()
+            .find(|(n, _)| n.as_str() == interface)
+            .map(|(_, d)| (d.total_received(), d.total_transmitted()))
     }
 
     async fn cleanup_stale(&self, interface: Option<&str>, routes: &[IpNet], blocked: &[IpNet]) {
@@ -196,6 +276,10 @@ impl NetBackend for WindowsBackend {
             let _ = self.remove_routes(i, routes).await;
         }
         let _ = self.remove_blocked(blocked).await;
-        let _ = self.restore_dns(&AppliedDns::Nrpt { comment: NRPT_COMMENT.to_string() }).await;
+        let _ = self
+            .restore_dns(&AppliedDns::Nrpt {
+                comment: NRPT_COMMENT.to_string(),
+            })
+            .await;
     }
 }

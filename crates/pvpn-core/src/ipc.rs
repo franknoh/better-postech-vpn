@@ -46,14 +46,19 @@ pub struct ConnectRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    Hello { client: String, protocol: u32 },
+    Hello {
+        client: String,
+        protocol: u32,
+    },
     GetStatus,
     /// Keep the connection open and stream status events.
     Subscribe,
     Connect(ConnectRequest),
     Disconnect,
     UpdateRouting(RoutingSpec),
-    Explain { target: String },
+    Explain {
+        target: String,
+    },
     Diagnostics,
     /// Sent by the OpenConnect script hook running under the service.
     Hook(HookEvent),
@@ -70,7 +75,11 @@ pub struct HookEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
-    Hello { service: String, version: String, protocol: u32 },
+    Hello {
+        service: String,
+        version: String,
+        protocol: u32,
+    },
     Ok,
     Status(DaemonStatus),
     Event(DaemonStatus),

@@ -210,7 +210,9 @@ pub enum ConfigError {
     Parse(String),
     #[error("configuration version {0} is newer than this application supports ({CONFIG_VERSION})")]
     UnsupportedVersion(u32),
-    #[error("only the official POSTECH VPN server ({OFFICIAL_SERVER_HOST}, protocol {OFFICIAL_SERVER_PROTOCOL}) is supported")]
+    #[error(
+        "only the official POSTECH VPN server ({OFFICIAL_SERVER_HOST}, protocol {OFFICIAL_SERVER_PROTOCOL}) is supported"
+    )]
     UnsupportedServer,
     #[error(transparent)]
     Rule(#[from] RuleError),
@@ -226,7 +228,8 @@ pub struct RuleIssue {
 impl Config {
     /// Parses TOML and normalizes built-in rule states.
     pub fn from_toml(text: &str) -> Result<Config, ConfigError> {
-        let mut cfg: Config = toml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?;
+        let mut cfg: Config =
+            toml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?;
         if cfg.version > CONFIG_VERSION {
             return Err(ConfigError::UnsupportedVersion(cfg.version));
         }
@@ -272,9 +275,17 @@ impl Config {
     }
 
     fn validate_server(&self) -> Result<(), ConfigError> {
-        let host = self.server.host.trim().trim_end_matches('.').to_ascii_lowercase();
+        let host = self
+            .server
+            .host
+            .trim()
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
         if host != OFFICIAL_SERVER_HOST
-            || !self.server.protocol.eq_ignore_ascii_case(OFFICIAL_SERVER_PROTOCOL)
+            || !self
+                .server
+                .protocol
+                .eq_ignore_ascii_case(OFFICIAL_SERVER_PROTOCOL)
         {
             return Err(ConfigError::UnsupportedServer);
         }
@@ -383,10 +394,19 @@ impl Config {
     }
 
     /// Adds a custom rule after validation. Returns the new rule.
-    pub fn add_custom_rule(&mut self, value: &str, action: RuleAction) -> Result<CustomRule, RuleError> {
+    pub fn add_custom_rule(
+        &mut self,
+        value: &str,
+        action: RuleAction,
+    ) -> Result<CustomRule, RuleError> {
         let target = RuleTarget::parse(value)?;
         self.ensure_not_duplicate(&target, action, None)?;
-        let existing: Vec<&str> = self.routing.custom_rules.iter().map(|r| r.id.as_str()).collect();
+        let existing: Vec<&str> = self
+            .routing
+            .custom_rules
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect();
         let rule = CustomRule {
             id: suggest_rule_id(&target, &existing),
             kind: target.kind(),
@@ -399,7 +419,12 @@ impl Config {
     }
 
     /// Edits a custom rule's value and action. Its identifier is stable.
-    pub fn update_custom_rule(&mut self, id: &str, value: &str, action: RuleAction) -> Result<CustomRule, RuleError> {
+    pub fn update_custom_rule(
+        &mut self,
+        id: &str,
+        value: &str,
+        action: RuleAction,
+    ) -> Result<CustomRule, RuleError> {
         if builtin_rule(id).is_some() {
             return Err(RuleError::BuiltinImmutable(id.to_string()));
         }
@@ -435,12 +460,19 @@ impl Config {
         self.routing.custom_rules.clear();
     }
 
-    fn ensure_not_duplicate(&self, target: &RuleTarget, action: RuleAction, skip_id: Option<&str>) -> Result<(), RuleError> {
+    fn ensure_not_duplicate(
+        &self,
+        target: &RuleTarget,
+        action: RuleAction,
+        skip_id: Option<&str>,
+    ) -> Result<(), RuleError> {
         let dup_builtin = BUILTIN_RULES
             .iter()
             .any(|b| &b.target() == target && b.action == action);
         let dup_custom = self.routing.custom_rules.iter().any(|r| {
-            Some(r.id.as_str()) != skip_id && r.action == action && r.target().ok().as_ref() == Some(target)
+            Some(r.id.as_str()) != skip_id
+                && r.action == action
+                && r.target().ok().as_ref() == Some(target)
         });
         if dup_builtin || dup_custom {
             return Err(RuleError::Duplicate(target.display()));
@@ -511,7 +543,11 @@ language = "system"
         assert_eq!(cfg.routing.mode, RoutingMode::Split);
         assert!(cfg.builtin_enabled("postech-cidr"));
         assert!(!cfg.builtin_enabled("postech-domain"));
-        assert_eq!(cfg.routing.default_rules.len(), 2, "unknown built-in ids are dropped");
+        assert_eq!(
+            cfg.routing.default_rules.len(),
+            2,
+            "unknown built-in ids are dropped"
+        );
         assert_eq!(cfg.routing.custom_rules.len(), 3);
         assert_eq!(cfg.rules().len(), 5);
         assert!(cfg.rule_issues().is_empty());
@@ -539,32 +575,55 @@ language = "system"
             Config::from_toml("[server]\nhost = \"vpn.example.com\"\nprotocol = \"f5\""),
             Err(ConfigError::UnsupportedServer)
         ));
-        assert!(matches!(Config::from_toml("version = 99"), Err(ConfigError::UnsupportedVersion(99))));
+        assert!(matches!(
+            Config::from_toml("version = 99"),
+            Err(ConfigError::UnsupportedVersion(99))
+        ));
     }
 
     #[test]
     fn builtin_definitions_cannot_be_changed() {
         let mut cfg = Config::default();
-        assert!(matches!(cfg.update_custom_rule("postech-cidr", "10.0.0.0/8", RuleAction::Vpn), Err(RuleError::BuiltinImmutable(_))));
-        assert!(matches!(cfg.remove_custom_rule("postech-domain"), Err(RuleError::BuiltinImmutable(_))));
+        assert!(matches!(
+            cfg.update_custom_rule("postech-cidr", "10.0.0.0/8", RuleAction::Vpn),
+            Err(RuleError::BuiltinImmutable(_))
+        ));
+        assert!(matches!(
+            cfg.remove_custom_rule("postech-domain"),
+            Err(RuleError::BuiltinImmutable(_))
+        ));
         cfg.set_rule_enabled("postech-cidr", false).unwrap();
         assert!(!cfg.builtin_enabled("postech-cidr"));
         // A hand-edited custom rule claiming a built-in id is reported, not applied as built-in.
         let cfg = Config::from_toml("[[routing.custom_rules]]\nid = \"postech-cidr\"\ntype = \"cidr\"\nvalue = \"0.0.0.0/0\"\naction = \"vpn\"\n").unwrap();
         assert_eq!(cfg.rule_issues().len(), 1);
-        let builtin = cfg.rules().into_iter().find(|r| r.origin == RuleOrigin::Builtin && r.id == "postech-cidr").unwrap();
+        let builtin = cfg
+            .rules()
+            .into_iter()
+            .find(|r| r.origin == RuleOrigin::Builtin && r.id == "postech-cidr")
+            .unwrap();
         assert_eq!(builtin.target.canonical(), "141.223.0.0/16");
     }
 
     #[test]
     fn custom_rule_crud() {
         let mut cfg = Config::default();
-        let r = cfg.add_custom_rule(" *.Example.com. ", RuleAction::Vpn).unwrap();
+        let r = cfg
+            .add_custom_rule(" *.Example.com. ", RuleAction::Vpn)
+            .unwrap();
         assert_eq!(r.value, "*.example.com");
         assert_eq!(r.kind, RuleKind::Domain);
-        assert!(matches!(cfg.add_custom_rule("*.example.com", RuleAction::Vpn), Err(RuleError::Duplicate(_))));
-        assert!(matches!(cfg.add_custom_rule("141.223.0.0/16", RuleAction::Vpn), Err(RuleError::Duplicate(_))));
-        let edited = cfg.update_custom_rule(&r.id, "10.0.0.1", RuleAction::Direct).unwrap();
+        assert!(matches!(
+            cfg.add_custom_rule("*.example.com", RuleAction::Vpn),
+            Err(RuleError::Duplicate(_))
+        ));
+        assert!(matches!(
+            cfg.add_custom_rule("141.223.0.0/16", RuleAction::Vpn),
+            Err(RuleError::Duplicate(_))
+        ));
+        let edited = cfg
+            .update_custom_rule(&r.id, "10.0.0.1", RuleAction::Direct)
+            .unwrap();
         assert_eq!(edited.id, r.id, "identifier is stable across edits");
         assert_eq!(edited.value, "10.0.0.1/32");
         assert_eq!(edited.kind, RuleKind::Cidr);
@@ -587,7 +646,13 @@ language = "system"
         cfg.add_custom_rule("example.com", RuleAction::Vpn).unwrap();
         cfg.set_rule_enabled("postech-domain", false).unwrap();
         cfg.reset_rules();
-        assert_eq!(cfg.routing, RoutingConfig { mode: cfg.routing.mode, ..RoutingConfig::default() });
+        assert_eq!(
+            cfg.routing,
+            RoutingConfig {
+                mode: cfg.routing.mode,
+                ..RoutingConfig::default()
+            }
+        );
     }
 
     #[test]
@@ -595,9 +660,13 @@ language = "system"
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested/config.toml");
         let mut cfg = Config::default();
-        cfg.add_custom_rule("*.example.com", RuleAction::Vpn).unwrap();
+        cfg.add_custom_rule("*.example.com", RuleAction::Vpn)
+            .unwrap();
         cfg.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), cfg);
-        assert_eq!(Config::load(&dir.path().join("missing.toml")).unwrap(), Config::default());
+        assert_eq!(
+            Config::load(&dir.path().join("missing.toml")).unwrap(),
+            Config::default()
+        );
     }
 }

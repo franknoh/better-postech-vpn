@@ -246,7 +246,9 @@ pub enum RuleError {
     InvalidDomain(String),
     #[error("wildcards are only allowed as a leading \"*.\" label: {0}")]
     InvalidWildcard(String),
-    #[error("a leading dot is ambiguous; use \"*.{0}\" for subdomains or \"{0}\" for the exact name")]
+    #[error(
+        "a leading dot is ambiguous; use \"*.{0}\" for subdomains or \"{0}\" for the exact name"
+    )]
     LeadingDot(String),
     #[error("expected a {expected} rule but the value is a {found}")]
     KindMismatch { expected: RuleKind, found: RuleKind },
@@ -264,7 +266,9 @@ fn parse_cidr(s: &str) -> Result<IpNet, RuleError> {
     let net = if let Ok(ip) = s.parse::<IpAddr>() {
         IpNet::from(ip)
     } else {
-        let net: IpNet = s.parse().map_err(|_| RuleError::InvalidCidr(s.to_string()))?;
+        let net: IpNet = s
+            .parse()
+            .map_err(|_| RuleError::InvalidCidr(s.to_string()))?;
         // Normalize host bits, e.g. 141.223.1.5/16 -> 141.223.0.0/16.
         net.trunc()
     };
@@ -422,13 +426,23 @@ pub fn suggest_rule_id(target: &RuleTarget, existing: &[&str]) -> String {
     };
     let mut base: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect();
     while base.contains("--") {
         base = base.replace("--", "-");
     }
     let base = base.trim_matches('-').to_string();
-    let base = if base.is_empty() { "rule".to_string() } else { base };
+    let base = if base.is_empty() {
+        "rule".to_string()
+    } else {
+        base
+    };
     let taken = |id: &str| existing.contains(&id) || builtin_rule(id).is_some();
     if !taken(&base) {
         return base;
@@ -490,29 +504,67 @@ mod tests {
 
     #[test]
     fn malformed_wildcards_are_rejected() {
-        for bad in ["*", "*.", "**.example.com", "*example.com", "foo.*.com", "example.*", "*.*.com", "a*b.com"] {
+        for bad in [
+            "*",
+            "*.",
+            "**.example.com",
+            "*example.com",
+            "foo.*.com",
+            "example.*",
+            "*.*.com",
+            "a*b.com",
+        ] {
             assert!(RuleTarget::parse(bad).is_err(), "{bad} should be rejected");
         }
-        assert!(matches!(RuleTarget::parse(".example.com"), Err(RuleError::LeadingDot(_))));
+        assert!(matches!(
+            RuleTarget::parse(".example.com"),
+            Err(RuleError::LeadingDot(_))
+        ));
     }
 
     #[test]
     fn malformed_domains_are_rejected() {
-        for bad in ["exa mple.com", "a..b", "-a.com", "a-.com", "example..com.", "141.223", &format!("{}.com", "a".repeat(64))] {
+        for bad in [
+            "exa mple.com",
+            "a..b",
+            "-a.com",
+            "a-.com",
+            "example..com.",
+            "141.223",
+            &format!("{}.com", "a".repeat(64)),
+        ] {
             assert!(RuleTarget::parse(bad).is_err(), "{bad} should be rejected");
         }
     }
 
     #[test]
     fn cidrs_are_inferred_and_normalized() {
-        assert_eq!(RuleTarget::parse("141.223.1.5/16").unwrap().to_string(), "141.223.0.0/16");
-        assert_eq!(RuleTarget::parse("10.1.2.3").unwrap().to_string(), "10.1.2.3/32");
-        assert_eq!(RuleTarget::parse("2001:DB8::1/32").unwrap().to_string(), "2001:db8::/32");
-        assert_eq!(RuleTarget::parse("2001:db8::1").unwrap().to_string(), "2001:db8::1/128");
+        assert_eq!(
+            RuleTarget::parse("141.223.1.5/16").unwrap().to_string(),
+            "141.223.0.0/16"
+        );
+        assert_eq!(
+            RuleTarget::parse("10.1.2.3").unwrap().to_string(),
+            "10.1.2.3/32"
+        );
+        assert_eq!(
+            RuleTarget::parse("2001:DB8::1/32").unwrap().to_string(),
+            "2001:db8::/32"
+        );
+        assert_eq!(
+            RuleTarget::parse("2001:db8::1").unwrap().to_string(),
+            "2001:db8::1/128"
+        );
         assert!(RuleTarget::parse("10.0.0.0/33").is_err());
         assert!(RuleTarget::parse("10.0.0/8").is_err());
-        assert_eq!(RuleTarget::parse("10.0.0.0/8").unwrap().kind(), RuleKind::Cidr);
-        assert_eq!(RuleTarget::parse("example.com").unwrap().kind(), RuleKind::Domain);
+        assert_eq!(
+            RuleTarget::parse("10.0.0.0/8").unwrap().kind(),
+            RuleKind::Cidr
+        );
+        assert_eq!(
+            RuleTarget::parse("example.com").unwrap().kind(),
+            RuleKind::Domain
+        );
     }
 
     #[test]
@@ -548,7 +600,10 @@ mod tests {
     fn rule_ids_are_stable_and_unique() {
         let t = RuleTarget::parse("*.example.com").unwrap();
         assert_eq!(suggest_rule_id(&t, &[]), "wildcard-example-com");
-        assert_eq!(suggest_rule_id(&t, &["wildcard-example-com"]), "wildcard-example-com-2");
+        assert_eq!(
+            suggest_rule_id(&t, &["wildcard-example-com"]),
+            "wildcard-example-com-2"
+        );
         let c = RuleTarget::parse("141.223.10.0/24").unwrap();
         assert_eq!(suggest_rule_id(&c, &[]), "141-223-10-0-24");
     }

@@ -130,10 +130,11 @@ impl RoutingPolicy {
                 action: RuleAction::Direct,
             });
         }
-        self.best_domain_match(&n, RuleAction::Vpn).map(|r| DomainMatch {
-            rule_id: r.id.clone(),
-            action: RuleAction::Vpn,
-        })
+        self.best_domain_match(&n, RuleAction::Vpn)
+            .map(|r| DomainMatch {
+                rule_id: r.id.clone(),
+                action: RuleAction::Vpn,
+            })
     }
 
     /// Full decision for a destination, given an optional name and an
@@ -182,7 +183,7 @@ impl RoutingPolicy {
                 RuleTarget::Cidr(_) => None,
             })
             .collect();
-        out.sort_by(|a, b| a.to_string().cmp(&b.to_string()));
+        out.sort_by_key(|a| a.to_string());
         out.dedup();
         out
     }
@@ -195,7 +196,11 @@ impl RoutingPolicy {
             for b in active.iter().skip(i + 1) {
                 if a.target == b.target && a.action != b.action {
                     // Same value, opposite actions: the exclusion wins.
-                    let (incl, excl) = if a.action == RuleAction::Vpn { (a, b) } else { (b, a) };
+                    let (incl, excl) = if a.action == RuleAction::Vpn {
+                        (a, b)
+                    } else {
+                        (b, a)
+                    };
                     out.push(RuleConflict {
                         kind: ConflictKind::Contradiction,
                         rule_id: incl.id.clone(),
@@ -205,7 +210,11 @@ impl RoutingPolicy {
                 }
                 for (x, y) in [(a, b), (b, a)] {
                     // An inclusion completely covered by an exclusion never applies.
-                    if x.action == RuleAction::Direct && y.action == RuleAction::Vpn && x.target != y.target && x.target.covers(&y.target) {
+                    if x.action == RuleAction::Direct
+                        && y.action == RuleAction::Vpn
+                        && x.target != y.target
+                        && x.target.covers(&y.target)
+                    {
                         out.push(RuleConflict {
                             kind: ConflictKind::Shadowed,
                             rule_id: y.id.clone(),
@@ -218,12 +227,18 @@ impl RoutingPolicy {
         // Exclusions that cannot have any effect: nothing is routed through the
         // VPN that they could carve out. Only domain/CIDR overlap is visible
         // statically, so this is a hint, not an error.
-        for x in active.iter().filter(|r| r.action == RuleAction::Direct && r.origin == RuleOrigin::Custom) {
-            let overlaps_inclusion = active
-                .iter()
-                .any(|y| y.action == RuleAction::Vpn && y.target.kind() == x.target.kind() && y.target.overlaps(&x.target));
+        for x in active
+            .iter()
+            .filter(|r| r.action == RuleAction::Direct && r.origin == RuleOrigin::Custom)
+        {
+            let overlaps_inclusion = active.iter().any(|y| {
+                y.action == RuleAction::Vpn
+                    && y.target.kind() == x.target.kind()
+                    && y.target.overlaps(&x.target)
+            });
             let domain_exclusion = matches!(x.target, RuleTarget::Domain(_));
-            if !overlaps_inclusion && !domain_exclusion && self.default_action == RuleAction::Direct {
+            if !overlaps_inclusion && !domain_exclusion && self.default_action == RuleAction::Direct
+            {
                 out.push(RuleConflict {
                     kind: ConflictKind::NoEffect,
                     rule_id: x.id.clone(),
@@ -315,16 +330,32 @@ mod tests {
     #[test]
     fn builtin_rules_route_campus_through_vpn() {
         let p = policy(&[]);
-        assert_eq!(p.decide(Some("library.postech.ac.kr"), None).action, RuleAction::Vpn);
-        assert_eq!(p.decide(None, Some(ip("141.223.1.1"))).action, RuleAction::Vpn);
-        assert_eq!(p.decide(Some("www.google.com"), Some(ip("142.250.1.1"))).action, RuleAction::Direct);
-        assert_eq!(p.decide(Some("www.google.com"), None).reason, DecisionReason::Default);
+        assert_eq!(
+            p.decide(Some("library.postech.ac.kr"), None).action,
+            RuleAction::Vpn
+        );
+        assert_eq!(
+            p.decide(None, Some(ip("141.223.1.1"))).action,
+            RuleAction::Vpn
+        );
+        assert_eq!(
+            p.decide(Some("www.google.com"), Some(ip("142.250.1.1")))
+                .action,
+            RuleAction::Direct
+        );
+        assert_eq!(
+            p.decide(Some("www.google.com"), None).reason,
+            DecisionReason::Default
+        );
     }
 
     #[test]
     fn apex_domain_only_matches_through_cidr() {
         let p = policy(&[]);
-        assert_eq!(p.decide(Some("postech.ac.kr"), None).action, RuleAction::Direct);
+        assert_eq!(
+            p.decide(Some("postech.ac.kr"), None).action,
+            RuleAction::Direct
+        );
         let d = p.decide(Some("postech.ac.kr"), Some(ip("141.223.6.20")));
         assert_eq!(d.action, RuleAction::Vpn);
         assert!(matches!(d.reason, DecisionReason::Rule(ref m) if m.id == "postech-cidr"));
@@ -332,41 +363,68 @@ mod tests {
 
     #[test]
     fn exclusions_beat_inclusions_including_builtins() {
-        let p = policy(&[("example.postech.ac.kr", RuleAction::Direct), ("141.223.10.0/24", RuleAction::Direct)]);
+        let p = policy(&[
+            ("example.postech.ac.kr", RuleAction::Direct),
+            ("141.223.10.0/24", RuleAction::Direct),
+        ]);
         let d = p.decide(Some("example.postech.ac.kr"), Some(ip("141.223.5.5")));
         assert_eq!(d.action, RuleAction::Direct);
-        assert_eq!(p.decide(None, Some(ip("141.223.10.7"))).action, RuleAction::Direct);
-        assert_eq!(p.decide(None, Some(ip("141.223.11.7"))).action, RuleAction::Vpn);
+        assert_eq!(
+            p.decide(None, Some(ip("141.223.10.7"))).action,
+            RuleAction::Direct
+        );
+        assert_eq!(
+            p.decide(None, Some(ip("141.223.11.7"))).action,
+            RuleAction::Vpn
+        );
         // A CIDR exclusion applies even when the name is included.
-        assert_eq!(p.decide(Some("www.postech.ac.kr"), Some(ip("141.223.10.9"))).action, RuleAction::Direct);
+        assert_eq!(
+            p.decide(Some("www.postech.ac.kr"), Some(ip("141.223.10.9")))
+                .action,
+            RuleAction::Direct
+        );
     }
 
     #[test]
     fn disabled_rules_do_not_participate() {
         let mut cfg = Config::default();
-        let r = cfg.add_custom_rule("141.223.10.0/24", RuleAction::Direct).unwrap();
+        let r = cfg
+            .add_custom_rule("141.223.10.0/24", RuleAction::Direct)
+            .unwrap();
         cfg.set_rule_enabled(&r.id, false).unwrap();
         cfg.set_rule_enabled("postech-domain", false).unwrap();
         let p = RoutingPolicy::from_config(&cfg);
-        assert_eq!(p.decide(None, Some(ip("141.223.10.7"))).action, RuleAction::Vpn);
-        assert_eq!(p.decide(Some("www.postech.ac.kr"), None).action, RuleAction::Direct);
+        assert_eq!(
+            p.decide(None, Some(ip("141.223.10.7"))).action,
+            RuleAction::Vpn
+        );
+        assert_eq!(
+            p.decide(Some("www.postech.ac.kr"), None).action,
+            RuleAction::Direct
+        );
     }
 
     #[test]
     fn full_tunnel_ignores_rules() {
         let mut cfg = Config::default();
-        cfg.add_custom_rule("example.com", RuleAction::Direct).unwrap();
+        cfg.add_custom_rule("example.com", RuleAction::Direct)
+            .unwrap();
         cfg.routing.mode = RoutingMode::Full;
         let p = RoutingPolicy::from_config(&cfg);
         let d = p.decide(Some("example.com"), None);
-        assert_eq!((d.action, d.reason), (RuleAction::Vpn, DecisionReason::FullTunnel));
+        assert_eq!(
+            (d.action, d.reason),
+            (RuleAction::Vpn, DecisionReason::FullTunnel)
+        );
     }
 
     #[test]
     fn most_specific_rule_is_reported() {
         let p = policy(&[("*.lib.postech.ac.kr", RuleAction::Vpn)]);
         let d = p.decide(Some("a.lib.postech.ac.kr"), None);
-        assert!(matches!(d.reason, DecisionReason::Rule(ref m) if m.value == "*.lib.postech.ac.kr"));
+        assert!(
+            matches!(d.reason, DecisionReason::Rule(ref m) if m.value == "*.lib.postech.ac.kr")
+        );
     }
 
     #[test]
@@ -380,35 +438,78 @@ mod tests {
         assert_eq!(b.target.canonical(), "141.223.0.0/16");
         assert!(!b.enabled);
         // A custom rule cannot impersonate a built-in id.
-        spec.rules.push(RuleSpec { id: "postech-domain".into(), origin: RuleOrigin::Custom, value: "*".into(), action: RuleAction::Vpn, enabled: true });
+        spec.rules.push(RuleSpec {
+            id: "postech-domain".into(),
+            origin: RuleOrigin::Custom,
+            value: "*".into(),
+            action: RuleAction::Vpn,
+            enabled: true,
+        });
         assert!(RoutingPolicy::from_spec(&spec).is_err());
     }
 
     #[test]
     fn detects_conflicts() {
-        let p = policy(&[("*.example.com", RuleAction::Vpn), ("*.example.com", RuleAction::Direct)]);
-        assert!(p.conflicts().iter().any(|c| c.kind == ConflictKind::Contradiction));
+        let p = policy(&[
+            ("*.example.com", RuleAction::Vpn),
+            ("*.example.com", RuleAction::Direct),
+        ]);
+        assert!(
+            p.conflicts()
+                .iter()
+                .any(|c| c.kind == ConflictKind::Contradiction)
+        );
 
-        let p = policy(&[("a.example.com", RuleAction::Vpn), ("*.example.com", RuleAction::Direct)]);
-        assert!(p.conflicts().iter().any(|c| c.kind == ConflictKind::Shadowed));
+        let p = policy(&[
+            ("a.example.com", RuleAction::Vpn),
+            ("*.example.com", RuleAction::Direct),
+        ]);
+        assert!(
+            p.conflicts()
+                .iter()
+                .any(|c| c.kind == ConflictKind::Shadowed)
+        );
 
         let p = policy(&[("141.223.0.0/16", RuleAction::Direct)]);
-        assert!(p.conflicts().iter().any(|c| c.kind == ConflictKind::Contradiction && c.rule_id == "postech-cidr"));
+        assert!(
+            p.conflicts()
+                .iter()
+                .any(|c| c.kind == ConflictKind::Contradiction && c.rule_id == "postech-cidr")
+        );
 
         let p = policy(&[("10.0.0.0/8", RuleAction::Direct)]);
-        assert!(p.conflicts().iter().any(|c| c.kind == ConflictKind::NoEffect));
+        assert!(
+            p.conflicts()
+                .iter()
+                .any(|c| c.kind == ConflictKind::NoEffect)
+        );
 
-        let p = policy(&[("141.223.10.0/24", RuleAction::Direct), ("example.postech.ac.kr", RuleAction::Direct)]);
+        let p = policy(&[
+            ("141.223.10.0/24", RuleAction::Direct),
+            ("example.postech.ac.kr", RuleAction::Direct),
+        ]);
         assert!(p.conflicts().is_empty(), "{:?}", p.conflicts());
     }
 
     #[test]
     fn dns_domains_include_both_actions() {
-        let p = policy(&[("example.postech.ac.kr", RuleAction::Direct), ("*.example.com", RuleAction::Vpn)]);
+        let p = policy(&[
+            ("example.postech.ac.kr", RuleAction::Direct),
+            ("*.example.com", RuleAction::Vpn),
+        ]);
         let names: Vec<String> = p.dns_domains().iter().map(|d| d.to_string()).collect();
-        assert_eq!(names, vec!["*.example.com", "*.postech.ac.kr", "example.postech.ac.kr"]);
-        assert_eq!(p.match_domain("example.postech.ac.kr").unwrap().action, RuleAction::Direct);
-        assert_eq!(p.match_domain("x.postech.ac.kr").unwrap().action, RuleAction::Vpn);
+        assert_eq!(
+            names,
+            vec!["*.example.com", "*.postech.ac.kr", "example.postech.ac.kr"]
+        );
+        assert_eq!(
+            p.match_domain("example.postech.ac.kr").unwrap().action,
+            RuleAction::Direct
+        );
+        assert_eq!(
+            p.match_domain("x.postech.ac.kr").unwrap().action,
+            RuleAction::Vpn
+        );
         assert!(p.match_domain("postech.ac.kr").is_none());
     }
 }
