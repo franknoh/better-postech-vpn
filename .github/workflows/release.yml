@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and release (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: ""
+            args: ""
+          - platform: macos-latest # Apple silicon
+            target: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-13 # Intel
+            target: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin"
+          - platform: windows-latest
+            target: ""
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libayatana-appindicator3-dev patchelf libssl-dev \
+            build-essential file wget
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}-${{ matrix.target }}
+
+      - name: Build and release the desktop app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: "Better POSTECH VPN __VERSION__"
+          releaseBody: |
+            Unofficial split-tunneling client for POSTECH's VPN (vpn.postech.ac.kr).
+
+            Download the installer for your platform below. Linux packages require
+            `openconnect`. These builds are **unsigned**, so macOS Gatekeeper and
+            Windows SmartScreen will warn on first launch.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Attach standalone CLI binary
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          case "${{ matrix.platform }}" in
+            ubuntu-22.04)   src="target/release/pvpn";                        name="pvpn-linux-x86_64" ;;
+            macos-latest)   src="target/aarch64-apple-darwin/release/pvpn";   name="pvpn-macos-aarch64" ;;
+            macos-13)       src="target/x86_64-apple-darwin/release/pvpn";    name="pvpn-macos-x86_64" ;;
+            windows-latest) src="target/release/pvpn.exe";                    name="pvpn-windows-x86_64.exe" ;;
+          esac
+          cp "$src" "$name"
+          gh release upload "$tag" "$name" --clobber --repo "$GITHUB_REPOSITORY"
