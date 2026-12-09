@@ -16,21 +16,22 @@ export interface AuthDialogProps {
   onSubmit: (values: Record<string, string>, remember: boolean) => void;
   onCancel: () => void;
   onOpenBrowser: () => void;
+  onSignInWithBrowser: (url: string) => void;
   onDismiss: () => void;
 }
 
-export function AuthDialog({ auth, onSubmit, onCancel, onOpenBrowser, onDismiss }: AuthDialogProps) {
+export function AuthDialog({ auth, onSubmit, onCancel, onOpenBrowser, onSignInWithBrowser, onDismiss }: AuthDialogProps) {
   const { t } = useApp();
   const open = auth.kind !== "closed";
   return (
     <Dialog open={open} onOpenChange={(o) => !o && (auth.kind === "browser" && auth.opened ? onDismiss() : onCancel())}>
       <DialogContent closeLabel={t("diag.close")} onOpenAutoFocus={(e) => auth.kind === "browser" && e.preventDefault()} data-testid="auth-dialog">
-        {auth.kind === "prompt" && <PromptForm key={promptKey(auth.prompt)} prompt={auth.prompt} busy={auth.busy} error={auth.error?.code ?? auth.prompt.error} onSubmit={onSubmit} onCancel={onCancel} />}
+        {auth.kind === "prompt" && <PromptForm key={promptKey(auth.prompt)} prompt={auth.prompt} busy={auth.busy} error={auth.error?.code ?? auth.prompt.error} onSubmit={onSubmit} onCancel={onCancel} onSignInWithBrowser={onSignInWithBrowser} />}
         {auth.kind === "browser" && (
           <>
             <DialogHeader>
               <DialogTitle>{t("auth.browserTitle")}</DialogTitle>
-              <DialogDescription>{auth.reason === "enrollment" ? t("auth.browserEnrollment") : t("auth.browserUnsupported")}</DialogDescription>
+              <DialogDescription>{auth.reason === "enrollment" ? t("auth.browserEnrollment") : auth.reason === "manual" ? t("auth.browserManual") : t("auth.browserUnsupported")}</DialogDescription>
             </DialogHeader>
             {auth.error && <p className="text-xs text-danger">{t(errorKey(auth.error.code))}</p>}
             {auth.opened && <p className="text-xs text-muted-foreground">{t("main.browserPending")}</p>}
@@ -60,12 +61,14 @@ function PromptForm({
   error,
   onSubmit,
   onCancel,
+  onSignInWithBrowser,
 }: {
   prompt: PromptView;
   busy: boolean;
   error: string | null | undefined;
   onSubmit: AuthDialogProps["onSubmit"];
   onCancel: () => void;
+  onSignInWithBrowser: (url: string) => void;
 }) {
   const { t, snap } = useApp();
   const [values, setValues] = React.useState<Record<string, string>>(() =>
@@ -131,6 +134,17 @@ function PromptForm({
           {busy ? t("auth.working") : logon ? t("auth.connect") : t("auth.verify")}
         </Button>
       </DialogFooter>
+      {logon && (
+        <button
+          type="button"
+          onClick={() => onSignInWithBrowser(`https://${snap.server_host}/`)}
+          disabled={busy}
+          className="-mt-1 inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
+        >
+          <ExternalLink className="size-3.5" strokeWidth={1.75} />
+          {t("auth.openOfficial")}
+        </button>
+      )}
     </form>
   );
 }

@@ -114,21 +114,20 @@ const MAX_AUTO_SUBMITS: usize = 5;
 
 /// The HTTP User-Agent used for logon requests.
 ///
-/// F5 BIG-IP APM access policies commonly branch on the connecting client:
-/// the official native client is often exempt from the browser logon's
-/// second-factor step. By default this client presents the same identity as
-/// the official BIG-IP Edge Client so the server applies that policy, and
-/// then honours whatever the server actually requires (including MFA if the
-/// server still asks for it). Override with `PVPN_USER_AGENT` to force the
-/// browser logon policy (e.g. if a deployment requires it).
+/// We drive POSTECH's browser logon flow (`/my.policy`), so we present a normal
+/// browser identity. The server returns the same logon form regardless of this
+/// value, so it does not change whether a second factor is required — that is
+/// decided entirely by the server's access policy. Override with
+/// `PVPN_USER_AGENT` only for experiments.
 fn user_agent() -> String {
     if let Ok(ua) = std::env::var("PVPN_USER_AGENT") {
         if !ua.trim().is_empty() {
             return ua;
         }
     }
-    // The BIG-IP Edge Client identity for the native VPN logon path.
-    "BIG-IP Edge Client".to_string()
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
+     Chrome/131.0.0.0 Safari/537.36"
+        .to_string()
 }
 
 impl AuthClient {
@@ -376,14 +375,14 @@ mod ua_tests {
     use super::user_agent;
 
     #[test]
-    fn user_agent_defaults_to_native_client_and_respects_override() {
+    fn user_agent_defaults_to_browser_and_respects_override() {
         // SAFETY: this test does not run concurrently with other env readers here.
         unsafe { std::env::remove_var("PVPN_USER_AGENT") };
-        assert_eq!(user_agent(), "BIG-IP Edge Client");
+        assert!(user_agent().starts_with("Mozilla/5.0"));
         unsafe { std::env::set_var("PVPN_USER_AGENT", "custom/1.0") };
         assert_eq!(user_agent(), "custom/1.0");
         unsafe { std::env::set_var("PVPN_USER_AGENT", "   ") };
-        assert_eq!(user_agent(), "BIG-IP Edge Client");
+        assert!(user_agent().starts_with("Mozilla/5.0"));
         unsafe { std::env::remove_var("PVPN_USER_AGENT") };
     }
 }

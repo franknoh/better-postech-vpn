@@ -133,7 +133,7 @@ function Shell() {
         />
       )}
 
-      <AuthDialog auth={flow.auth} onSubmit={flow.submit} onCancel={flow.cancel} onOpenBrowser={flow.openBrowser} onDismiss={flow.dismiss} />
+      <AuthDialog auth={flow.auth} onSubmit={flow.submit} onCancel={flow.cancel} onOpenBrowser={flow.openBrowser} onSignInWithBrowser={flow.signInWithBrowser} onDismiss={flow.dismiss} />
       <RuleDialog open={ruleDialog.open} rule={ruleDialog.rule} onClose={() => setRuleDialog({ open: false })} />
       <ConfirmDialog
         open={confirm === "reset"}

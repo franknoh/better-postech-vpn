@@ -5,7 +5,7 @@ import type { AppError, AuthOutcome, PromptView } from "./types";
 export type AuthUi =
   | { kind: "closed" }
   | { kind: "prompt"; prompt: PromptView; busy: boolean; error: AppError | null }
-  | { kind: "browser"; reason: "enrollment" | "unsupported_page"; url: string; opened: boolean; error: AppError | null };
+  | { kind: "browser"; reason: "enrollment" | "unsupported_page" | "manual"; url: string; opened: boolean; error: AppError | null };
 
 /**
  * Drives sign-in: the backend answers each step with the next prompt, a
@@ -64,6 +64,20 @@ export function useConnectFlow() {
     }
   }, [auth]);
 
+  /** Sign in on the official page instead of the in-app form; it handles the
+   *  whole flow (including any second factor) and we capture the session. */
+  const signInWithBrowser = React.useCallback(async (url: string) => {
+    // Abandon any in-progress in-app sign-in; the browser takes over.
+    await api.authCancel().catch(() => {});
+    setAuth({ kind: "browser", reason: "manual", url, opened: false, error: null });
+    try {
+      await api.authOpenBrowser(url);
+      setAuth((a) => (a.kind === "browser" ? { ...a, opened: true } : a));
+    } catch (e) {
+      setAuth((a) => (a.kind === "browser" ? { ...a, error: toAppError(e) } : a));
+    }
+  }, []);
+
   const cancel = React.useCallback(async () => {
     setAuth({ kind: "closed" });
     await api.authCancel().catch(() => {});
@@ -72,5 +86,5 @@ export function useConnectFlow() {
   /** Closes the dialog without cancelling a browser sign-in in progress. */
   const dismiss = React.useCallback(() => setAuth({ kind: "closed" }), []);
 
-  return { auth, error, setError, starting, start, submit, openBrowser, cancel, dismiss };
+  return { auth, error, setError, starting, start, submit, openBrowser, signInWithBrowser, cancel, dismiss };
 }
