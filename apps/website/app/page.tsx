@@ -1,7 +1,5 @@
 import Link from "next/link";
 import {
-  ArrowRight,
-  Download,
   EyeOff,
   Globe,
   KeyRound,
@@ -21,7 +19,7 @@ import { AppPreview } from "@/components/app-preview";
 import { RulesPreview } from "@/components/rules-preview";
 import { CodeBlock } from "@/components/code-block";
 import { Lead, Section, SectionTitle } from "@/components/section";
-import { RELEASES_URL } from "@/lib/config";
+import { DownloadButton } from "@/components/download-button";
 
 const ICON = { className: "size-[18px] text-accent-text", strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -142,10 +140,7 @@ export default function HomePage() {
               학교의 기존 VPN 서버 vpn.postech.ac.kr에 직접 연결하고, 캠퍼스로 가는 트래픽만 VPN으로 보냅니다. 나머지 인터넷은 평소처럼 바로 연결됩니다.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-2.5">
-              <a href={RELEASES_URL} className={buttonVariants({ size: "lg" })}>
-                <Download className="size-4" strokeWidth={1.75} aria-hidden />
-                다운로드
-              </a>
+              <DownloadButton />
               <Link href="/docs/build/" className={buttonVariants({ variant: "outline", size: "lg" })}>
                 소스에서 빌드하기
               </Link>
@@ -240,27 +235,6 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
-      </Section>
-
-      <Section id="download">
-        <div className="flex flex-col gap-6 border-y border-border py-10 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <SectionTitle id="download">다운로드</SectionTitle>
-            <p className="mt-2 max-w-[520px] text-sm text-muted-foreground">
-              Windows, macOS, Linux용 설치 파일을 GitHub 릴리스에서 받을 수 있습니다. 직접 빌드하려면 빌드 가이드를 참고하세요.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-            <a href={RELEASES_URL} className={buttonVariants({ size: "lg" })}>
-              <Download className="size-4" strokeWidth={1.75} aria-hidden />
-              GitHub 릴리스
-            </a>
-            <Link href="/docs/build/" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              빌드 가이드
-              <ArrowRight className="size-4" strokeWidth={1.75} aria-hidden />
-            </Link>
-          </div>
-        </div>
       </Section>
 
       <Section id="faq" className="pt-20">

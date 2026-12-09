@@ -81,12 +81,12 @@ test("hero shows the connected product preview", async ({ page }) => {
   await expect(preview.locator('[data-state="on"]')).toBeVisible();
 });
 
-test("download links point at the GitHub releases page", async ({ page }) => {
+test("download buttons link into GitHub releases", async ({ page }) => {
   await page.goto("/");
-  const links = page.locator('a[href$="/releases/latest"]');
+  const links = page.getByTestId("download");
   await expect(links.first()).toBeVisible();
   for (const href of await links.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) {
-    expect(href).toBe("https://github.com/franknoh/better-postech-vpn/releases/latest");
+    expect(href).toContain("github.com/franknoh/better-postech-vpn/releases");
   }
 });
 

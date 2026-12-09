@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AppIcon } from "@bpvpn/ui/brand/logo";
-import { REPO_URL, RELEASES_URL } from "@/lib/config";
+import { REPO_URL } from "@/lib/config";
+import { DownloadButton } from "@/components/download-button";
 
 export function SiteFooter() {
   return (
@@ -18,9 +19,7 @@ export function SiteFooter() {
         <nav aria-label="바닥글 메뉴">
           <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
             <li>
-              <a href={RELEASES_URL} className="hover:text-foreground">
-                다운로드
-              </a>
+              <DownloadButton className="hover:text-foreground">다운로드</DownloadButton>
             </li>
             <li>
               <a href={REPO_URL} className="hover:text-foreground">
