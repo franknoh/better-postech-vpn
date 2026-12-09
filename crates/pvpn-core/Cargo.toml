@@ -1,0 +1,27 @@
+[package]
+name = "pvpn-core"
+description = "Configuration, routing rules and policy engine for Better POSTECH VPN"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+ipnet.workspace = true
+idna.workspace = true
+directories.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, optional = true }
+
+[features]
+default = []
+transport = ["dep:tokio"]
+
+[dev-dependencies]
+tempfile.workspace = true

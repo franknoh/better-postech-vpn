@@ -1,0 +1,19 @@
+<!-- Structure modeled on the F5 APM logon page served by vpn.postech.ac.kr (scripts and branding removed). -->
+<html><head><title>vpn.postech.ac.kr</title>
+<script>var globalFormId = 'auth_form';</script></head>
+<body onload="OnLoad()">
+<table id="main_table" class="logon_page"><tr><td id="main_table_info_cell">
+<form id="auth_form" name="e1" method="post" onsubmit="javascript: return masterSubmit(this);" autocomplete="off">
+<table id="credentials_table">
+<tr><td colspan=2 id="credentials_table_header" >POSTECH<br> SSL-VPN 로그온</td></tr>
+<tr><td colspan=2 id="credentials_table_postheader" ></td></tr>
+<tr><td colspan=2 class="credentials_table_unified_cell" ><label for='input_1' id='label_input_1'>사용자 이름</label><input type='text' name='username' class='credentials_input_text' value='' id='input_1' autocomplete='off' autocapitalize='off' /></td></tr>
+<tr><td colspan=2 class="credentials_table_unified_cell" ><label for='input_2' id='label_input_2'>암호</label><input type='password' name='password' class='credentials_input_password' value='' id='input_2' autocomplete='off' autocapitalize='off' /></td></tr>
+<tr><td colspan=2 class="credentials_table_unified_cell" ><label for='input_3' id='label_input_3'>2차인증 선택</label><div class='radio-div'><input type='radio' value="SMTP" name='auth' id='input_3_0'  /><label for='input_3_0' id='label_input_3_0' class='radio-label' style='display: inline'>SMTP</label></div><div class='radio-div'><input type='radio' value="QR" name='auth' id='input_3_1'  /><label for='input_3_1' id='label_input_3_1' class='radio-label' style='display: inline'>QR</label></div></td></tr>
+<tr id="submit_row"><td class="credentials_table_unified_cell"><input type=submit class="credentials_input_submit" value="로그온"></td></tr>
+</table>
+<input type=hidden name="vhost" value="standard">
+</form>
+</td></tr></table>
+<input id="vpn-input" placeholder="unrelated widget outside the form" autocomplete="off">
+</body></html>

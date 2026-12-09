@@ -1,0 +1,22 @@
+[package]
+name = "pvpn-auth"
+description = "F5 BIG-IP APM web logon client for the official POSTECH VPN"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+pvpn-core.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "charset", "http2", "cookies", "system-proxy"] }
+scraper = "0.29"
+url.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }

@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/src-tauri/target/
+**/src-tauri/gen/schemas/
+
+# Node
+node_modules/
+.pnpm-store/
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Test output
+playwright-report/
+test-results/
+coverage/
+
+# Local
+.env
+.env.*
+*.local
+.DS_Store
+Thumbs.db
