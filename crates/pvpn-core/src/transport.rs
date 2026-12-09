@@ -70,12 +70,20 @@ pub async fn connect(endpoint: &str) -> io::Result<Framed> {
     #[cfg(windows)]
     {
         use tokio::net::windows::named_pipe::ClientOptions;
+        // PIPE_BUSY: every instance is serving another client.
+        // FILE_NOT_FOUND: no instance is currently in the listening state,
+        // which happens in the brief window while the server re-arms one
+        // after accepting a connection. Both are transient; retry.
+        const ERROR_FILE_NOT_FOUND: i32 = 2;
         const ERROR_PIPE_BUSY: i32 = 231;
         let mut attempts = 0;
         loop {
             match ClientOptions::new().open(endpoint) {
                 Ok(c) => return Ok(Framed::new(c)),
-                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 20 => {
+                Err(e)
+                    if matches!(e.raw_os_error(), Some(ERROR_PIPE_BUSY | ERROR_FILE_NOT_FOUND))
+                        && attempts < 40 =>
+                {
                     attempts += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                 }

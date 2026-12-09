@@ -75,6 +75,7 @@ pub async fn serve_connection(
             Ok(Some(r)) => r,
             Ok(None) => return,
             Err(e) => {
+                tracing::warn!("client request could not be read: {e}");
                 let _ = conn
                     .send(&Response::Error(AppError::new(
                         ErrorCode::ProtocolMismatch,

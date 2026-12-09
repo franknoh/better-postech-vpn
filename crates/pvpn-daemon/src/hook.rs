@@ -44,6 +44,28 @@ pub fn filter_env(vars: impl IntoIterator<Item = (String, String)>) -> BTreeMap<
         .collect()
 }
 
+/// Appends one line to the service log file. The hook runs as a short-lived
+/// child of OpenConnect whose stderr is discarded, so this is the only place
+/// its progress and failures become visible.
+fn hook_log(msg: &str) {
+    use std::io::Write;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = pvpn_core::paths::service_log_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(f, "[{secs}] HOOK {msg}");
+    }
+}
+
 /// Entry point of `pvpn hook`. Returns the process exit code.
 pub async fn hook_main() -> i32 {
     let Ok(token) = std::env::var(TOKEN_ENV) else {
@@ -54,9 +76,14 @@ pub async fn hook_main() -> i32 {
         std::env::var(SOCKET_ENV).unwrap_or_else(|_| pvpn_core::paths::service_endpoint());
     let env = filter_env(std::env::vars());
     let reason = env.get("reason").cloned().unwrap_or_default();
+    hook_log(&format!("start reason={reason} endpoint={endpoint}"));
     let mut conn = match pvpn_core::transport::connect(&endpoint).await {
         Ok(c) => c,
         Err(e) => {
+            hook_log(&format!(
+                "cannot reach service: {e} (os error {:?})",
+                e.raw_os_error()
+            ));
             eprintln!("pvpn hook: cannot reach service: {e}");
             return 1;
         }
@@ -67,16 +94,22 @@ pub async fn hook_main() -> i32 {
         env,
     });
     if let Err(e) = conn.send(&req).await {
+        hook_log(&format!("send failed: {e}"));
         eprintln!("pvpn hook: {e}");
         return 1;
     }
     match conn.recv::<Response>().await {
-        Ok(Some(Response::Ok)) => 0,
+        Ok(Some(Response::Ok)) => {
+            hook_log("ok");
+            0
+        }
         Ok(Some(Response::Error(e))) => {
+            hook_log(&format!("service error: {e}"));
             eprintln!("pvpn hook: {e}");
             1
         }
         other => {
+            hook_log(&format!("unexpected reply: {other:?}"));
             eprintln!("pvpn hook: unexpected reply: {other:?}");
             1
         }
