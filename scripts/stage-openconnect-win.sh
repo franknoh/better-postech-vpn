@@ -27,6 +27,14 @@ WINTUN_SHA=07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+# Wintun provides the Windows tunnel adapter. OpenConnect needs wintun.h at build
+# time and loads wintun.dll at runtime; the pinned zip carries both.
+echo "== fetching wintun ${WINTUN_VER} =="
+curl -fsSL -o "$WORK/wintun.zip" "https://www.wintun.net/builds/wintun-${WINTUN_VER}.zip"
+echo "${WINTUN_SHA}  $WORK/wintun.zip" | sha256sum -c -
+unzip -j -o "$WORK/wintun.zip" "wintun/include/wintun.h" -d "$WORK/wintun-include"
+unzip -j -o "$WORK/wintun.zip" "wintun/bin/amd64/wintun.dll" -d "$OUT"
+
 # 1) Build openconnect.exe from the pinned release tarball (configure is
 #    pre-generated in the tarball, so no autotools/autogen are needed).
 echo "== fetching openconnect ${OC_VER} =="
@@ -37,7 +45,7 @@ SRC="$WORK/openconnect-${OC_VER}"
 
 echo "== configuring =="
 mkdir "$SRC/build"
-( cd "$SRC/build" && ../configure \
+( cd "$SRC/build" && CPPFLAGS="-I$WORK/wintun-include" ../configure \
     --disable-dependency-tracking \
     --with-gnutls --without-openssl \
     --without-stoken --without-libproxy --without-libpskc \
@@ -74,13 +82,7 @@ while [ "${#queue[@]}" -gt 0 ]; do
   done < <(objdump -p "$OUT/$cur" 2>/dev/null | awk '/DLL Name:/ {print $3}')
 done
 
-# 3) wintun.dll (OpenConnect 9 loads it as the Windows tunnel adapter).
-echo "== fetching wintun ${WINTUN_VER} =="
-curl -fsSL -o "$WORK/wintun.zip" "https://www.wintun.net/builds/wintun-${WINTUN_VER}.zip"
-echo "${WINTUN_SHA}  $WORK/wintun.zip" | sha256sum -c -
-unzip -j -o "$WORK/wintun.zip" "wintun/bin/amd64/wintun.dll" -d "$OUT"
-
-# 4) Prove the DLL closure is complete: run openconnect with PATH pointing only
+# 3) Prove the DLL closure is complete: run openconnect with PATH pointing only
 #    at a copy of the staged folder. A missing DLL fails the build here, before
 #    anything is packaged or published.
 probe="$WORK/probe"
