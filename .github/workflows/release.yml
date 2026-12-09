@@ -26,7 +26,7 @@ jobs:
             args: "--target aarch64-apple-darwin"
           - platform: windows-latest
             target: ""
-            args: ""
+            args: "--config src-tauri/tauri.bundle-openconnect.conf.json"
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +56,22 @@ jobs:
         with:
           key: ${{ matrix.platform }}-${{ matrix.target }}
 
+      - name: Set up MSYS2 for the Windows OpenConnect bundle
+        if: matrix.platform == 'windows-latest'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-openconnect
+            mingw-w64-x86_64-binutils
+            unzip
+
+      - name: Stage the OpenConnect bundle (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: msys2 {0}
+        run: ./scripts/stage-openconnect-win.sh
+
       - name: Build and release the desktop app
         uses: tauri-apps/tauri-action@v0
         env:
@@ -67,9 +83,10 @@ jobs:
           releaseBody: |
             Unofficial split-tunneling client for POSTECH's VPN (vpn.postech.ac.kr).
 
-            Download the installer for your platform below. Linux packages require
-            `openconnect`. These builds are **unsigned**, so macOS Gatekeeper and
-            Windows SmartScreen will warn on first launch.
+            Download the installer for your platform below. The Windows installer
+            bundles OpenConnect; Linux `.deb`/`.rpm` install it automatically;
+            macOS needs `brew install openconnect`. These builds are **unsigned**,
+            so macOS Gatekeeper and Windows SmartScreen will warn on first launch.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

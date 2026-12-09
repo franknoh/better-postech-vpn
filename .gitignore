@@ -26,3 +26,5 @@ Thumbs.db
 
 # Sidecar binaries built by scripts/prepare-sidecar.mjs
 apps/desktop/src-tauri/binaries/pvpn-*
+# OpenConnect bundle staged on Windows by scripts/stage-openconnect-win.sh
+apps/desktop/src-tauri/binaries/openconnect/

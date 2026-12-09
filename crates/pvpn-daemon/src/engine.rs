@@ -52,6 +52,9 @@ pub fn find_openconnect(explicit: Option<&Path>) -> Option<PathBuf> {
     {
         candidates.push(dir.join(exe_name));
         candidates.push(dir.join("openconnect").join(exe_name));
+        // Bundled with the app: next to the executable (our Windows installer
+        // ships openconnect/ there) or in a Tauri resource directory.
+        candidates.push(dir.join("resources").join("openconnect").join(exe_name));
         candidates.push(dir.join("../Resources/openconnect").join(exe_name));
     }
     if let Some(path) = std::env::var_os("PATH") {
