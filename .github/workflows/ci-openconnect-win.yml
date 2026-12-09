@@ -28,6 +28,14 @@ jobs:
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-lz4
 
+      - name: Toolchain diagnostics
+        shell: msys2 {0}
+        run: |
+          echo "MSYSTEM=$MSYSTEM"; which gcc objdump
+          ls -la /mingw64/include/sec_api/stdlib_s.h 2>&1 || echo "MISSING stdlib_s.h"
+          echo | gcc -xc -E -v - 2>&1 | sed -n '/search starts here/,/End of search/p'
+          pacman -Q | grep -iE 'mingw-w64-x86_64-(headers|crt|gcc|binutils)' || true
+
       - name: Build and stage OpenConnect
         shell: msys2 {0}
         run: ./scripts/stage-openconnect-win.sh
