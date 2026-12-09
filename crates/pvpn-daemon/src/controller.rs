@@ -467,7 +467,13 @@ impl<B: NetBackend> Controller<B> {
     }
 
     async fn hook(&mut self, ev: HookEvent) -> Result<(), AppError> {
+        tracing::info!(reason = %ev.reason, "hook request received");
         if !constant_time_eq(ev.token.expose(), &self.settings.token) {
+            tracing::warn!(
+                got = ev.token.expose().len(),
+                expected = self.settings.token.len(),
+                "hook rejected: token mismatch"
+            );
             return Err(AppError::new(
                 ErrorCode::PermissionDenied,
                 "invalid hook token",
