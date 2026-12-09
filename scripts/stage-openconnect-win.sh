@@ -46,9 +46,25 @@ echo "${OC_SHA}  $WORK/oc.tar.gz" | sha256sum -c -
 tar -xzf "$WORK/oc.tar.gz" -C "$WORK"
 SRC="$WORK/openconnect-${OC_VER}"
 
+# Recent mingw-w64 dropped <sec_api/stdlib_s.h>, which openconnect's compat.c
+# includes only for errno_t and size_t (it declares getenv_s/_putenv_s itself).
+# Supply a minimal shim on the include path so 9.12 builds on current headers.
+mkdir -p "$WORK/compat-include/sec_api"
+cat > "$WORK/compat-include/sec_api/stdlib_s.h" <<'EOF'
+#ifndef OPENCONNECT_SEC_API_STDLIB_S_SHIM
+#define OPENCONNECT_SEC_API_STDLIB_S_SHIM
+#include <stddef.h>
+#include <errno.h>
+#ifndef _ERRNO_T_DEFINED
+#define _ERRNO_T_DEFINED
+typedef int errno_t;
+#endif
+#endif
+EOF
+
 echo "== configuring =="
 mkdir "$SRC/build"
-( cd "$SRC/build" && CPPFLAGS="-I$WORK/wintun-include" ../configure \
+( cd "$SRC/build" && CPPFLAGS="-I$WORK/wintun-include -I$WORK/compat-include" ../configure \
     --disable-dependency-tracking \
     --with-gnutls --without-openssl \
     --without-stoken --without-libproxy --without-libpskc \
