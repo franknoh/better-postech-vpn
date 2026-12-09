@@ -218,21 +218,22 @@ impl NetBackend for MacBackend {
     }
 
     async fn underlying(&self, tunnel_interface: Option<&str>) -> UnderlyingNetwork {
-        let networks = sysinfo::Networks::new_with_refreshed_list();
         let mut local_networks = Vec::new();
-        for (name, data) in networks.iter() {
-            if name == "lo0" || Some(name.as_str()) == tunnel_interface || name.starts_with("utun")
-            {
-                continue;
-            }
-            for n in data.ip_networks() {
-                if n.addr.is_loopback()
-                    || matches!(n.addr, IpAddr::V6(v6) if (v6.segments()[0] & 0xffc0) == 0xfe80)
-                {
+        if let Ok(networks) = sysinfo::Networks::new_with_refreshed_list() {
+            for (name, data) in &networks {
+                let Some(name) = name.to_str() else { continue };
+                if name == "lo0" || Some(name) == tunnel_interface || name.starts_with("utun") {
                     continue;
                 }
-                if let Ok(net) = IpNet::new(n.addr, n.prefix) {
-                    local_networks.push(net.trunc());
+                for n in data.ip_networks() {
+                    if n.addr.is_loopback()
+                        || matches!(n.addr, IpAddr::V6(v6) if (v6.segments()[0] & 0xffc0) == 0xfe80)
+                    {
+                        continue;
+                    }
+                    if let Ok(net) = IpNet::new(n.addr, n.prefix) {
+                        local_networks.push(net.trunc());
+                    }
                 }
             }
         }
@@ -263,10 +264,10 @@ impl NetBackend for MacBackend {
     }
 
     async fn interface_counters(&self, interface: &str) -> Option<(u64, u64)> {
-        let networks = sysinfo::Networks::new_with_refreshed_list();
+        let networks = sysinfo::Networks::new_with_refreshed_list().ok()?;
         networks
             .iter()
-            .find(|(n, _)| n.as_str() == interface)
+            .find(|(n, _)| n.to_str() == Some(interface))
             .map(|(_, d)| (d.total_received(), d.total_transmitted()))
     }
 
