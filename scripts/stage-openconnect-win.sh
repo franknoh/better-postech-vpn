@@ -24,13 +24,16 @@ OC_SHA=a2bedce3aa4dfe75e36e407e48e8e8bc91d46def5335ac9564fbf91bd4b2413e
 WINTUN_VER=0.14.1
 WINTUN_SHA=07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
 
+# infradead.org can be slow, so download with generous retries.
+CURL=(curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600)
+
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
 # Wintun provides the Windows tunnel adapter. OpenConnect needs wintun.h at build
 # time and loads wintun.dll at runtime; the pinned zip carries both.
 echo "== fetching wintun ${WINTUN_VER} =="
-curl -fsSL -o "$WORK/wintun.zip" "https://www.wintun.net/builds/wintun-${WINTUN_VER}.zip"
+"${CURL[@]}" -o "$WORK/wintun.zip" "https://www.wintun.net/builds/wintun-${WINTUN_VER}.zip"
 echo "${WINTUN_SHA}  $WORK/wintun.zip" | sha256sum -c -
 unzip -j -o "$WORK/wintun.zip" "wintun/include/wintun.h" -d "$WORK/wintun-include"
 unzip -j -o "$WORK/wintun.zip" "wintun/bin/amd64/wintun.dll" -d "$OUT"
@@ -38,7 +41,7 @@ unzip -j -o "$WORK/wintun.zip" "wintun/bin/amd64/wintun.dll" -d "$OUT"
 # 1) Build openconnect.exe from the pinned release tarball (configure is
 #    pre-generated in the tarball, so no autotools/autogen are needed).
 echo "== fetching openconnect ${OC_VER} =="
-curl -fsSL -o "$WORK/oc.tar.gz" "https://www.infradead.org/openconnect/download/openconnect-${OC_VER}.tar.gz"
+"${CURL[@]}" -o "$WORK/oc.tar.gz" "https://www.infradead.org/openconnect/download/openconnect-${OC_VER}.tar.gz"
 echo "${OC_SHA}  $WORK/oc.tar.gz" | sha256sum -c -
 tar -xzf "$WORK/oc.tar.gz" -C "$WORK"
 SRC="$WORK/openconnect-${OC_VER}"
