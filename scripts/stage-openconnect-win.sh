@@ -64,7 +64,10 @@ EOF
 
 echo "== configuring =="
 mkdir "$SRC/build"
-( cd "$SRC/build" && CPPFLAGS="-I$WORK/wintun-include -I$WORK/compat-include" ../configure \
+# GCC 14+ turns these legacy-C warnings into errors by default; OpenConnect 9.12
+# predates that, so keep them as warnings (as the MSYS2 openconnect recipe does).
+OC_CFLAGS="-O2 -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion"
+( cd "$SRC/build" && CPPFLAGS="-I$WORK/wintun-include -I$WORK/compat-include" CFLAGS="$OC_CFLAGS" ../configure \
     --disable-dependency-tracking \
     --with-gnutls --without-openssl \
     --without-stoken --without-libproxy --without-libpskc \
