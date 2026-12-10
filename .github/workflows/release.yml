@@ -23,7 +23,10 @@ jobs:
             args: ""
           - platform: macos-latest # Apple silicon
             target: aarch64-apple-darwin
-            args: "--target aarch64-apple-darwin"
+            # Ad-hoc codesign ("-"): no Apple Developer ID needed. Apple silicon
+            # refuses to launch unsigned binaries ("app is damaged"), so this
+            # at least lets the app run after the Gatekeeper prompt.
+            args: "--target aarch64-apple-darwin --config src-tauri/tauri.macos-adhoc-sign.conf.json"
           - platform: windows-latest
             target: ""
             args: "--config src-tauri/tauri.bundle-openconnect.conf.json"
@@ -93,8 +96,9 @@ jobs:
             Download the installer for your platform below. The Windows installer
             bundles OpenConnect; Linux `.deb`/`.rpm` and the Arch `.pkg.tar.zst`
             (`sudo pacman -U <file>`) install it automatically;
-            macOS needs `brew install openconnect`. These builds are **unsigned**,
-            so macOS Gatekeeper and Windows SmartScreen will warn on first launch.
+            macOS needs `brew install openconnect`. These builds are **not signed
+            with a developer certificate** (macOS builds are ad-hoc signed only), so
+            macOS Gatekeeper and Windows SmartScreen will warn on first launch.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
