@@ -11,13 +11,18 @@ everything else direct (**split tunneling**).
 - **Split tunneling** by default (`141.223.0.0/16`, `*.postech.ac.kr`) with custom
   domain/CIDR rules; optional full tunnel.
 - **Desktop app** (Windows/macOS/Linux, Tauri 2 + React) and **CLI** (`pvpn`).
-- HEMOS sign-in with the server's own MFA. No telemetry, no external backend.
+- Sign in with your POSTECH ID and password. No telemetry, no external backend.
 
 ## Install
 
 Grab the installers from
 [**Releases**](https://github.com/franknoh/better-postech-vpn/releases/latest),
-or build from source. `openconnect` is required at runtime.
+or build from source. The Windows installer bundles OpenConnect; the Linux
+packages pull it in as a dependency; on macOS run `brew install openconnect`.
+
+- Debian/Ubuntu: `sudo apt install ./Better.POSTECH.VPN_*_amd64.deb`
+- Fedora: `sudo dnf install ./Better.POSTECH.VPN-*.x86_64.rpm`
+- Arch: `sudo pacman -U better-postech-vpn-*-x86_64.pkg.tar.zst`
 
 ## Build
 

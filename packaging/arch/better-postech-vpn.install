@@ -1,0 +1,12 @@
+post_install() {
+  echo "Open Better POSTECH VPN once to install its network service."
+}
+
+post_upgrade() {
+  # Load the new pvpn binary if the network service is installed.
+  systemctl try-restart better-postech-vpn.service 2>/dev/null || true
+}
+
+pre_remove() {
+  /usr/bin/pvpn service uninstall >/dev/null 2>&1 || true
+}

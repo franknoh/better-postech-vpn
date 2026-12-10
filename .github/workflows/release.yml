@@ -91,12 +91,30 @@ jobs:
             Unofficial split-tunneling client for POSTECH's VPN (vpn.postech.ac.kr).
 
             Download the installer for your platform below. The Windows installer
-            bundles OpenConnect; Linux `.deb`/`.rpm` install it automatically;
+            bundles OpenConnect; Linux `.deb`/`.rpm` and the Arch `.pkg.tar.zst`
+            (`sudo pacman -U <file>`) install it automatically;
             macOS needs `brew install openconnect`. These builds are **unsigned**,
             so macOS Gatekeeper and Windows SmartScreen will warn on first launch.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Build and attach the Arch Linux package
+        if: matrix.platform == 'ubuntu-22.04'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          ver="${tag#v}"
+          work="$RUNNER_TEMP/arch"
+          mkdir -p "$work"
+          cp packaging/arch/* "$work/"
+          cp target/release/bundle/deb/*_amd64.deb "$work/Better.POSTECH.VPN_${ver}_amd64.deb"
+          sum=$(sha256sum "$work/Better.POSTECH.VPN_${ver}_amd64.deb" | cut -d' ' -f1)
+          sed -i -e "s/^pkgver=.*/pkgver=${ver}/" -e "s/^sha256sums=.*/sha256sums=('${sum}')/" "$work/PKGBUILD"
+          docker run --rm -v "$work:/pkg" archlinux:base-devel bash -c \
+            'useradd -m builder && chown -R builder /pkg && cd /pkg && su builder -c "makepkg --nodeps --noconfirm"'
+          gh release upload "$tag" "$work"/*.pkg.tar.zst --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Attach standalone CLI binary
         shell: bash

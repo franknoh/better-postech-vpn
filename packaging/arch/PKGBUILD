@@ -1,0 +1,22 @@
+# Repackages the release .deb for Arch Linux. The release workflow sets
+# pkgver and the checksum; to build by hand, set them to a published release.
+pkgname=better-postech-vpn
+pkgver=0.1.13
+pkgrel=1
+pkgdesc="Unofficial split-tunneling client for the POSTECH VPN"
+arch=('x86_64')
+url="https://github.com/franknoh/better-postech-vpn"
+license=('Apache-2.0')
+depends=('openconnect' 'webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator'
+         'libsoup3' 'glib2' 'cairo' 'gdk-pixbuf2' 'dbus' 'gcc-libs' 'glibc')
+install=better-postech-vpn.install
+options=('!strip' '!debug')
+_deb="Better.POSTECH.VPN_${pkgver}_amd64.deb"
+source=("${_deb}::${url}/releases/download/v${pkgver}/${_deb}")
+noextract=("${_deb}")
+sha256sums=('SKIP')
+
+package() {
+  bsdtar -xOf "${_deb}" 'data.tar.*' | bsdtar -xpf - -C "${pkgdir}"
+  chmod 755 "${pkgdir}" "${pkgdir}/usr" "${pkgdir}/usr/bin"
+}
