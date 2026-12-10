@@ -30,4 +30,7 @@
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; Written by the service at startup (OpenConnect's cscript shim).
+  Delete "$INSTDIR\pvpn-hook.js"
+  RMDir "$INSTDIR"
 !macroend

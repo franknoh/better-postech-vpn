@@ -230,10 +230,7 @@ impl<B: NetBackend> Controller<B> {
                     let r = self.update_routing(&spec).await;
                     let _ = reply.send(r);
                 }
-                Command::Hook(ev, reply) => {
-                    let r = self.hook(ev).await;
-                    let _ = reply.send(r);
-                }
+                Command::Hook(ev, reply) => self.handle_hook(ev, reply).await,
                 Command::Learned(l) => {
                     let changed = self.dynamic.record(
                         &l.name,
@@ -466,20 +463,37 @@ impl<B: NetBackend> Controller<B> {
         }
     }
 
-    async fn hook(&mut self, ev: HookEvent) -> Result<(), AppError> {
-        tracing::info!(reason = %ev.reason, "hook request received");
+    async fn handle_hook(
+        &mut self,
+        ev: HookEvent,
+        reply: tokio::sync::oneshot::Sender<Result<(), AppError>>,
+    ) {
+        tracing::info!(reason = %ev.reason, "hook");
         if !constant_time_eq(ev.token.expose(), &self.settings.token) {
-            tracing::warn!(
-                got = ev.token.expose().len(),
-                expected = self.settings.token.len(),
-                "hook rejected: token mismatch"
-            );
-            return Err(AppError::new(
+            tracing::warn!("hook rejected: token mismatch");
+            let _ = reply.send(Err(AppError::new(
                 ErrorCode::PermissionDenied,
                 "invalid hook token",
-            ));
+            )));
+            return;
         }
-        tracing::info!(reason = %ev.reason, "hook");
+        // OpenConnect on Windows gives a script 10 seconds before failing the
+        // connection, and bringing the tunnel up there runs PowerShell several
+        // times. Acknowledge first; stop the engine ourselves if it fails.
+        if cfg!(windows) && ev.reason == "connect" {
+            let _ = reply.send(Ok(()));
+            if self.hook(ev).await.is_err()
+                && let Some(e) = self.session.as_mut().and_then(|s| s.engine.as_mut())
+            {
+                e.stop();
+            }
+            return;
+        }
+        let r = self.hook(ev).await;
+        let _ = reply.send(r);
+    }
+
+    async fn hook(&mut self, ev: HookEvent) -> Result<(), AppError> {
         match ev.reason.as_str() {
             "pre-init" => Ok(()),
             "connect" => {

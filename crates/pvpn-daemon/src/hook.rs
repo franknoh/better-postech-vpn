@@ -81,11 +81,10 @@ fn hook_log(msg: &str) {
             .create(true)
             .append(true)
             .open(&path)
+            && writeln!(f, "[{secs}] HOOK pid={pid} {msg}").is_ok()
         {
-            if writeln!(f, "[{secs}] HOOK pid={pid} {msg}").is_ok() {
-                let _ = f.flush();
-                return;
-            }
+            let _ = f.flush();
+            return;
         }
     }
 }
