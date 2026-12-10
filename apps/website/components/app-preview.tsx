@@ -32,7 +32,7 @@ export function AppPreview({ className }: { className?: string }) {
         </div>
         <div className="px-4 pb-2">
           <InfoRow label="서버" value="POSTECH" />
-          <InfoRow label="지연 시간" value="12 ms" />
+          <InfoRow label="지연 시간" value="38 ms" />
           <InfoRow label="트래픽" value="24.8 MB" />
           <InfoRow
             label="속도"
@@ -40,12 +40,12 @@ export function AppPreview({ className }: { className?: string }) {
               <span className="inline-flex items-center gap-2 text-xs">
                 <span className="inline-flex items-center gap-1 text-accent-text">
                   <ShieldCheck className="size-3.5" strokeWidth={1.75} />
-                  98 / 22 Mbps
+                  1.1 / 0.3 Mbps
                 </span>
                 <span className="h-3 w-px bg-border-strong" />
                 <span className="inline-flex items-center gap-1 text-info">
                   <Globe className="size-3.5" strokeWidth={1.75} />
-                  1.2 / 4.8 Mbps
+                  142 / 38 Mbps
                 </span>
               </span>
             }

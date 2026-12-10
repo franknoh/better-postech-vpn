@@ -56,7 +56,7 @@ function status(state: ConnState, extra: Partial<DaemonStatus> = {}): DaemonStat
 function connectedStatus(): DaemonStatus {
   return status("connected", {
     connected_since: Math.floor(Date.now() / 1000) - 5048,
-    stats: { rx_bytes: 18_412_000, tx_bytes: 6_388_000, latency_ms: 12, rates: { vpn_rx_bps: 98_400_000, vpn_tx_bps: 21_600_000, direct_rx_bps: 1_200_000, direct_tx_bps: 4_800_000 } },
+    stats: { rx_bytes: 18_412_000, tx_bytes: 6_388_000, latency_ms: 38, rates: { vpn_rx_bps: 1_100_000, vpn_tx_bps: 300_000, direct_rx_bps: 142_000_000, direct_tx_bps: 38_000_000 } },
     tunnel: { interface: "pvpn0", server_address: "141.223.253.123", routes: 23, learned: 4, unrealizable: [] },
     server_policy: {
       ipv4: "10.10.1.23",
@@ -283,8 +283,8 @@ export function installMockBackend(params: URLSearchParams) {
           stats: {
             rx_bytes: st.rx_bytes + 41_000,
             tx_bytes: st.tx_bytes + 9_000,
-            latency_ms: 11 + Math.round(Math.random() * 3),
-            rates: { vpn_rx_bps: 328_000, vpn_tx_bps: 72_000, direct_rx_bps: 1_200_000, direct_tx_bps: 96_000 },
+            latency_ms: 36 + Math.round(Math.random() * 6),
+            rates: { vpn_rx_bps: 1_100_000, vpn_tx_bps: 300_000, direct_rx_bps: 142_000_000, direct_tx_bps: 38_000_000 },
           },
         };
         push();
