@@ -311,7 +311,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "better-postech-vpn"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "pvpn-auth",
  "pvpn-client",
@@ -3341,7 +3341,7 @@ dependencies = [
 
 [[package]]
 name = "pvpn-auth"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "pvpn-core",
  "reqwest",
@@ -3355,7 +3355,7 @@ dependencies = [
 
 [[package]]
 name = "pvpn-cli"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "anyhow",
  "clap",
@@ -3375,7 +3375,7 @@ dependencies = [
 
 [[package]]
 name = "pvpn-client"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "keyring",
  "pvpn-auth",
@@ -3390,7 +3390,7 @@ dependencies = [
 
 [[package]]
 name = "pvpn-core"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "directories",
  "idna",
@@ -3406,7 +3406,7 @@ dependencies = [
 
 [[package]]
 name = "pvpn-daemon"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
