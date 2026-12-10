@@ -81,8 +81,10 @@ pub async fn connect(endpoint: &str) -> io::Result<Framed> {
             match ClientOptions::new().open(endpoint) {
                 Ok(c) => return Ok(Framed::new(c)),
                 Err(e)
-                    if matches!(e.raw_os_error(), Some(ERROR_PIPE_BUSY | ERROR_FILE_NOT_FOUND))
-                        && attempts < 40 =>
+                    if matches!(
+                        e.raw_os_error(),
+                        Some(ERROR_PIPE_BUSY | ERROR_FILE_NOT_FOUND)
+                    ) && attempts < 40 =>
                 {
                     attempts += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;

@@ -6,7 +6,9 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use ipnet::IpNet;
 
-use super::{AppliedDns, DnsSetup, NetBackend, NetError, UnderlyingNetwork, run, run_with_input};
+use super::{
+    AppliedDns, DnsSetup, NetBackend, NetError, UnderlyingNetwork, iphlp, run, run_with_input,
+};
 use crate::hook::TunnelConfig;
 
 const NRPT_COMMENT: &str = "better-postech-vpn";
@@ -52,52 +54,24 @@ impl NetBackend for WindowsBackend {
     }
 
     async fn configure_interface(&self, cfg: &TunnelConfig) -> Result<(), NetError> {
-        let name = format!("name={}", cfg.tundev);
+        let luid = iphlp::luid(&cfg.tundev)
+            .ok_or_else(|| NetError::Other(format!("adapter '{}' not found", cfg.tundev)))?;
         if let Some(ip4) = cfg.ip4 {
-            run(
-                "netsh",
-                &[
-                    "interface",
-                    "ipv4",
-                    "set",
-                    "address",
-                    &name,
-                    "static",
-                    &ip4.to_string(),
-                    "255.255.255.255",
-                ],
-            )
-            .await?;
+            let net = IpNet::new(IpAddr::V4(ip4), 32).expect("valid prefix");
+            iphlp::set_address(luid, net)?;
         }
-        if let Some(mtu) = cfg.mtu {
-            let _ = run(
-                "netsh",
-                &[
-                    "interface",
-                    "ipv4",
-                    "set",
-                    "subinterface",
-                    &cfg.tundev,
-                    &format!("mtu={mtu}"),
-                    "store=active",
-                ],
-            )
-            .await;
+        if let Some(mtu) = cfg.mtu
+            && let Err(e) = iphlp::set_mtu(luid, false, mtu)
+        {
+            tracing::warn!("{e}");
         }
         if let Some(ip6) = cfg.ip6 {
-            let _ = run(
-                "netsh",
-                &[
-                    "interface",
-                    "ipv6",
-                    "add",
-                    "address",
-                    &cfg.tundev,
-                    &ip6.to_string(),
-                    "store=active",
-                ],
-            )
-            .await;
+            if let Err(e) = iphlp::set_address(luid, IpNet::V6(ip6)) {
+                tracing::warn!("{e}");
+            }
+            if let Some(mtu) = cfg.mtu {
+                let _ = iphlp::set_mtu(luid, true, mtu);
+            }
         }
         Ok(())
     }
@@ -106,59 +80,46 @@ impl NetBackend for WindowsBackend {
         if nets.is_empty() {
             return Ok(());
         }
-        let mut s = String::new();
+        let luid = iphlp::luid(&cfg.tundev)
+            .ok_or_else(|| NetError::Other(format!("adapter '{}' not found", cfg.tundev)))?;
         for n in nets {
-            s.push_str(&format!(
-                "New-NetRoute -DestinationPrefix {} -InterfaceAlias {} -PolicyStore ActiveStore -RouteMetric 1 -ErrorAction SilentlyContinue | Out-Null\n",
-                ps_quote(&n.to_string()),
-                ps_quote(&cfg.tundev)
-            ));
+            if let Err(e) = iphlp::add_route(iphlp::Iface::Luid(luid), *n) {
+                tracing::warn!("{e}");
+            }
         }
-        powershell(&s).await.map(|_| ())
+        Ok(())
     }
 
     async fn remove_routes(&self, interface: &str, nets: &[IpNet]) -> Result<(), NetError> {
-        if nets.is_empty() {
+        // A removed adapter takes its routes with it.
+        let Some(luid) = iphlp::luid(interface) else {
             return Ok(());
-        }
-        let mut s = String::new();
+        };
         for n in nets {
-            s.push_str(&format!(
-                "Remove-NetRoute -DestinationPrefix {} -InterfaceAlias {} -Confirm:$false -ErrorAction SilentlyContinue\n",
-                ps_quote(&n.to_string()),
-                ps_quote(interface)
-            ));
+            if let Err(e) = iphlp::delete_route(iphlp::Iface::Luid(luid), *n) {
+                tracing::warn!("{e}");
+            }
         }
-        powershell(&s).await.map(|_| ())
+        Ok(())
     }
 
     async fn add_blocked(&self, nets: &[IpNet]) -> Result<(), NetError> {
         // Routes to the loopback pseudo-interface drop traffic of that family.
-        let mut s = String::new();
         for n in nets {
-            s.push_str(&format!(
-                "New-NetRoute -DestinationPrefix {} -InterfaceIndex 1 -PolicyStore ActiveStore -RouteMetric 1 -ErrorAction SilentlyContinue | Out-Null\n",
-                ps_quote(&n.to_string())
-            ));
+            if let Err(e) = iphlp::add_route(iphlp::Iface::Index(1), *n) {
+                tracing::warn!("{e}");
+            }
         }
-        if s.is_empty() {
-            return Ok(());
-        }
-        powershell(&s).await.map(|_| ())
+        Ok(())
     }
 
     async fn remove_blocked(&self, nets: &[IpNet]) -> Result<(), NetError> {
-        let mut s = String::new();
         for n in nets {
-            s.push_str(&format!(
-                "Remove-NetRoute -DestinationPrefix {} -InterfaceIndex 1 -Confirm:$false -ErrorAction SilentlyContinue\n",
-                ps_quote(&n.to_string())
-            ));
+            if let Err(e) = iphlp::delete_route(iphlp::Iface::Index(1), *n) {
+                tracing::warn!("{e}");
+            }
         }
-        if s.is_empty() {
-            return Ok(());
-        }
-        powershell(&s).await.map(|_| ())
+        Ok(())
     }
 
     async fn apply_dns(
@@ -215,7 +176,7 @@ impl NetBackend for WindowsBackend {
     }
 
     async fn flush_dns_cache(&self) {
-        let _ = powershell("Clear-DnsClientCache").await;
+        let _ = run("ipconfig", &["/flushdns"]).await;
     }
 
     async fn underlying(&self, tunnel_interface: Option<&str>) -> UnderlyingNetwork {
@@ -240,25 +201,16 @@ impl NetBackend for WindowsBackend {
         }
         local_networks.sort();
         local_networks.dedup();
-        let exclude = tunnel_interface
-            .map(ps_quote)
-            .unwrap_or_else(|| "''".into());
-        let script = format!(
-            "Get-DnsClientServerAddress | Where-Object {{ $_.InterfaceAlias -ne {exclude} }} | ForEach-Object {{ $_.ServerAddresses }}"
-        );
-        let dns_servers = powershell(&script)
-            .await
-            .map(|out| {
-                out.lines()
-                    .filter_map(|l| l.trim().parse::<IpAddr>().ok())
-                    .filter(|ip| {
-                        !ip.is_loopback()
-                            && !matches!(ip, IpAddr::V6(v6) if v6.segments()[0] == 0xfec0)
-                    })
-                    .map(|ip| SocketAddr::new(ip, 53))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut dns_servers: Vec<SocketAddr> = Vec::new();
+        for ip in iphlp::dns_servers(tunnel_interface) {
+            let sa = SocketAddr::new(ip, 53);
+            if !ip.is_loopback()
+                && !matches!(ip, IpAddr::V6(v6) if v6.segments()[0] == 0xfec0)
+                && !dns_servers.contains(&sa)
+            {
+                dns_servers.push(sa);
+            }
+        }
         UnderlyingNetwork {
             local_networks,
             dns_servers,
@@ -266,38 +218,13 @@ impl NetBackend for WindowsBackend {
     }
 
     async fn interface_counters(&self, interface: &str) -> Option<(u64, u64)> {
-        // Asked by alias directly: sysinfo skips adapters without a MAC
-        // address, which includes the Wintun tunnel.
-        use windows_sys::Win32::NetworkManagement::IpHelper::{
-            ConvertInterfaceAliasToLuid, GetIfEntry2, MIB_IF_ROW2,
-        };
-        let alias: Vec<u16> = interface.encode_utf16().chain(std::iter::once(0)).collect();
-        // SAFETY: plain-data structs; `alias` is NUL-terminated and outlives
-        // the call; `row` is a valid out-parameter.
-        unsafe {
-            let mut row: MIB_IF_ROW2 = std::mem::zeroed();
-            if ConvertInterfaceAliasToLuid(alias.as_ptr(), &mut row.InterfaceLuid) != 0 {
-                return None;
-            }
-            if GetIfEntry2(&mut row) != 0 {
-                return None;
-            }
-            Some((row.InOctets, row.OutOctets))
-        }
+        // By alias directly: sysinfo skips adapters without a MAC address,
+        // which includes the Wintun tunnel.
+        iphlp::counters(iphlp::luid(interface)?)
     }
 
     async fn route_interface(&self, dest: std::net::IpAddr) -> Option<String> {
-        // sysinfo names adapters by their friendly name (InterfaceAlias).
-        let script = format!(
-            "(Find-NetRoute -RemoteIPAddress '{dest}' | Select-Object -First 1).InterfaceAlias"
-        );
-        let out = run(
-            "powershell",
-            &["-NoProfile", "-NonInteractive", "-Command", &script],
-        )
-        .await
-        .ok()?;
-        Some(out.trim().to_string()).filter(|s| !s.is_empty())
+        iphlp::best_route_alias(dest)
     }
 
     async fn cleanup_stale(&self, interface: Option<&str>, routes: &[IpNet], blocked: &[IpNet]) {

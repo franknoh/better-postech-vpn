@@ -68,7 +68,9 @@ fn hook_log(msg: &str) {
                     .join("hook.log"),
             );
         }
-        candidates.push(std::path::PathBuf::from(r"C:\ProgramData\better-postech-vpn\hook.log"));
+        candidates.push(std::path::PathBuf::from(
+            r"C:\ProgramData\better-postech-vpn\hook.log",
+        ));
     }
     if let Some(tmp) = std::env::var_os("TEMP").or_else(|| std::env::var_os("TMPDIR")) {
         candidates.push(std::path::PathBuf::from(tmp).join("pvpn-hook.log"));

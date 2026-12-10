@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::hook::TunnelConfig;
 
 pub mod fake;
+#[cfg(windows)]
+mod iphlp;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

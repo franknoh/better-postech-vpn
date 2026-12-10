@@ -264,8 +264,8 @@ pub mod windows {
     }
 
     fn service_main(_args: Vec<OsString>) {
-        use std::sync::{Arc, Mutex};
         use service_control_handler::ServiceStatusHandle;
+        use std::sync::{Arc, Mutex};
 
         let status = |state, accept, wait_hint| ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,

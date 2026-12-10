@@ -563,7 +563,10 @@ impl<B: NetBackend> Controller<B> {
     async fn bring_up(&mut self, cfg: TunnelConfig) -> Result<(), AppError> {
         if let Err(e) = self.backend.configure_interface(&cfg).await {
             let e = net_err(e);
-            self.push_log(format!("configure interface '{}' failed: {}", cfg.tundev, e.detail));
+            self.push_log(format!(
+                "configure interface '{}' failed: {}",
+                cfg.tundev, e.detail
+            ));
             return Err(e);
         }
         self.underlying = self.backend.underlying(Some(&cfg.tundev)).await;
