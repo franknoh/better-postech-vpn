@@ -266,11 +266,24 @@ impl NetBackend for WindowsBackend {
     }
 
     async fn interface_counters(&self, interface: &str) -> Option<(u64, u64)> {
-        let networks = sysinfo::Networks::new_with_refreshed_list().ok()?;
-        networks
-            .iter()
-            .find(|(n, _)| n.to_str() == Some(interface))
-            .map(|(_, d)| (d.total_received(), d.total_transmitted()))
+        // Asked by alias directly: sysinfo skips adapters without a MAC
+        // address, which includes the Wintun tunnel.
+        use windows_sys::Win32::NetworkManagement::IpHelper::{
+            ConvertInterfaceAliasToLuid, GetIfEntry2, MIB_IF_ROW2,
+        };
+        let alias: Vec<u16> = interface.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: plain-data structs; `alias` is NUL-terminated and outlives
+        // the call; `row` is a valid out-parameter.
+        unsafe {
+            let mut row: MIB_IF_ROW2 = std::mem::zeroed();
+            if ConvertInterfaceAliasToLuid(alias.as_ptr(), &mut row.InterfaceLuid) != 0 {
+                return None;
+            }
+            if GetIfEntry2(&mut row) != 0 {
+                return None;
+            }
+            Some((row.InOctets, row.OutOctets))
+        }
     }
 
     async fn route_interface(&self, dest: std::net::IpAddr) -> Option<String> {
