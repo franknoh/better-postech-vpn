@@ -63,6 +63,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app)
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::load())
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +72,7 @@ pub fn run() {
             commands::auth_submit,
             commands::auth_cancel,
             commands::auth_open_browser,
+            commands::auth_open_system_browser,
             commands::disconnect,
             commands::set_mode,
             commands::set_rule_enabled,
@@ -90,6 +92,18 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             app.state::<AppState>().refresh_saved_password();
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                // Installers register the scheme; this covers dev builds.
+                #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
+                let _ = app.deep_link().register_all();
+                let h = handle.clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        auth::handle_launch_link(&h, url);
+                    }
+                });
+            }
             if let Err(e) = tray::create(&handle) {
                 // The app works without a tray; closing the window then quits.
                 app.state::<AppState>()
