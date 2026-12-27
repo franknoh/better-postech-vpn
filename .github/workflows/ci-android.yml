@@ -1,10 +1,20 @@
 name: CI Android
 
+# Only when the Rust side (or this workflow) changes.
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths:
+      - "crates/**"
+      - "apps/desktop/src-tauri/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/ci-android.yml"
   workflow_dispatch:
+
+concurrency:
+  group: ci-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
