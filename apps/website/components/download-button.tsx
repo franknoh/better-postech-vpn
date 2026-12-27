@@ -5,20 +5,23 @@ import { Download } from "lucide-react";
 import { buttonVariants } from "@bpvpn/ui/components/button";
 import { REPO_URL, RELEASES_URL } from "@/lib/config";
 
-type OS = "windows" | "mac" | "linux";
+type OS = "windows" | "mac" | "linux" | "android";
 
 const LABEL: Record<OS, string> = {
   windows: "Windows용 다운로드",
   mac: "macOS용 다운로드",
   linux: "Linux용 다운로드",
+  android: "Android용 다운로드",
 };
 
 function detectOS(): OS | null {
   if (typeof navigator === "undefined") return null;
   const ua = `${navigator.userAgent} ${(navigator as { platform?: string }).platform ?? ""}`.toLowerCase();
+  if (ua.includes("android")) return "android";
+  if (ua.includes("iphone") || ua.includes("ipad")) return null;
   if (ua.includes("win")) return "windows";
-  if (ua.includes("mac") || ua.includes("iphone") || ua.includes("ipad")) return "mac";
-  if (ua.includes("linux") || ua.includes("android") || ua.includes("x11")) return "linux";
+  if (ua.includes("mac")) return "mac";
+  if (ua.includes("linux") || ua.includes("x11")) return "linux";
   return null;
 }
 
@@ -29,6 +32,7 @@ function pickInstaller(os: OS, assets: Asset[]): Asset | undefined {
   const find = (pred: (name: string) => boolean) => assets.find((a) => pred(a.name.toLowerCase()));
   if (os === "windows") return find((n) => n.endsWith("-setup.exe")) ?? find((n) => n.endsWith(".msi"));
   if (os === "mac") return find((n) => n.endsWith(".dmg"));
+  if (os === "android") return find((n) => n.endsWith(".apk"));
   return find((n) => n.endsWith(".appimage")) ?? find((n) => n.endsWith(".deb"));
 }
 
